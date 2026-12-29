@@ -1,10 +1,10 @@
 import React, { useState } from 'react'
-import { Building2, Lock, LogIn, Mail, ShieldCheck } from 'lucide-react'
+import { Building2, Lock, LogIn, ShieldCheck, User } from 'lucide-react'
 import { useAuth } from '../data/auth'
 
 export function Login() {
   const { signIn } = useAuth()
-  const [email, setEmail] = useState('')
+  const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -13,7 +13,7 @@ export function Login() {
     e.preventDefault()
     setError(null)
     setSubmitting(true)
-    const res = await signIn(email, password)
+    const res = await signIn(username, password)
     if (res.error) setError(res.error)
     setSubmitting(false)
   }
@@ -54,19 +54,17 @@ export function Login() {
           )}
 
           <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1.5">
-              البريد الإلكتروني
-            </label>
+            <label className="block text-xs font-bold text-slate-700 mb-1.5">اسم المستخدم</label>
             <div className="relative">
-              <Mail className="w-4 h-4 text-slate-400 absolute right-3 top-3" />
+              <User className="w-4 h-4 text-slate-400 absolute right-3 top-3" />
               <input
-                type="email"
+                type="text"
                 required
-                autoComplete="email"
+                autoComplete="username"
                 dir="ltr"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="name@example.com"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                placeholder="admin"
                 className="w-full border border-slate-300 rounded-xl pr-10 pl-3 py-2.5 text-sm text-left focus:ring-2 focus:ring-brand-500 focus:outline-none"
               />
             </div>
@@ -83,7 +81,7 @@ export function Login() {
                 dir="ltr"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
+                placeholder="••••"
                 className="w-full border border-slate-300 rounded-xl pr-10 pl-3 py-2.5 text-sm text-left focus:ring-2 focus:ring-brand-500 focus:outline-none"
               />
             </div>

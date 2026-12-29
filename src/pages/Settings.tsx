@@ -343,6 +343,7 @@ export function Settings() {
           <table className="w-full text-sm">
             <thead className="bg-slate-50 text-slate-600 text-xs">
               <tr>
+                <th className="py-2.5 px-3 text-right font-bold">اسم المستخدم</th>
                 <th className="py-2.5 px-3 text-right font-bold">الاسم</th>
                 <th className="py-2.5 px-3 text-right font-bold">البريد الإلكتروني</th>
                 <th className="py-2.5 px-3 text-right font-bold">الصلاحية</th>
@@ -352,6 +353,9 @@ export function Settings() {
             <tbody className="divide-y divide-slate-100">
               {data.profiles.map((u) => (
                 <tr key={u.userId}>
+                  <td className="py-2.5 px-3 font-extrabold text-brand-900 tabular-nums" dir="ltr">
+                    {u.username ?? '—'}
+                  </td>
                   <td className="py-2.5 px-3 font-bold text-slate-800">{u.fullName}</td>
                   <td className="py-2.5 px-3 text-slate-600 tabular-nums" dir="ltr">
                     {u.email}

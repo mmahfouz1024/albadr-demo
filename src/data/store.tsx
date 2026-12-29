@@ -102,7 +102,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           .from('truck_statements')
           .select('*, truck_statement_rows(*), truck_statement_custodies(*)')
           .order('statement_no', { ascending: false }),
-        supabase.from('profiles').select('user_id, full_name, email, role, is_active').order('created_at', { ascending: true }),
+        supabase
+          .from('profiles')
+          .select('user_id, username, full_name, email, role, is_active')
+          .order('created_at', { ascending: true }),
       ])
 
       const firstErr =
@@ -243,6 +246,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
       const profiles: UserProfile[] = (profilesRes.data ?? []).map((p) => ({
         userId: p.user_id,
+        username: p.username ?? undefined,
         fullName: p.full_name,
         email: p.email,
         role: (p.role === 'admin' || p.role === 'viewer' ? p.role : 'accountant') as UserProfile['role'],

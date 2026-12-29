@@ -101,6 +101,7 @@ export interface Company {
 
 export interface UserProfile {
   userId: string
+  username?: string
   fullName: string
   email: string
   role: 'admin' | 'accountant' | 'viewer'

@@ -7,14 +7,22 @@ interface AuthContextValue {
   user: User | null
   profile: UserProfile | null
   loading: boolean
-  signIn: (email: string, password: string) => Promise<{ error: string | null }>
+  signIn: (username: string, password: string) => Promise<{ error: string | null }>
   signOut: () => Promise<void>
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
 
+function resolveAuthEmail(identifier: string): string {
+  const normalized = identifier.trim().toLowerCase()
+  if (normalized === 'admin') return 'm.mahfouz1024@gmail.com'
+  if (normalized.includes('@')) return normalized
+  return `${normalized}@albadr-eg.com`
+}
+
 function mapProfile(row: {
   user_id: string
+  username: string | null
   full_name: string
   email: string
   role: string
@@ -22,6 +30,7 @@ function mapProfile(row: {
 }): UserProfile {
   return {
     userId: row.user_id,
+    username: row.username ?? undefined,
     fullName: row.full_name,
     email: row.email,
     role: (row.role === 'admin' || row.role === 'viewer' ? row.role : 'accountant') as UserProfile['role'],
@@ -41,7 +50,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     const { data, error } = await supabase
       .from('profiles')
-      .select('user_id, full_name, email, role, is_active')
+      .select('user_id, username, full_name, email, role, is_active')
       .eq('user_id', u.id)
       .maybeSingle()
 
@@ -77,14 +86,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, [loadProfile])
 
-  const signIn = async (email: string, password: string): Promise<{ error: string | null }> => {
+  const signIn = async (username: string, password: string): Promise<{ error: string | null }> => {
+    const email = resolveAuthEmail(username)
     const { data, error } = await supabase.auth.signInWithPassword({
-      email: email.trim(),
+      email,
       password,
     })
     if (error) {
       if (error.message.toLowerCase().includes('invalid login credentials')) {
-        return { error: 'البريد الإلكتروني أو كلمة المرور غير صحيحة.' }
+        return { error: 'اسم المستخدم أو كلمة المرور غير صحيحة.' }
       }
       return { error: `تعذر تسجيل الدخول: ${error.message}` }
     }
