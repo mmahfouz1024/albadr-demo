@@ -40,11 +40,11 @@ export function Layout({ children }: { children: React.ReactNode }) {
       </div>
 
       {/* Clean Sticky Navy Top Bar (No Sidebar) */}
-      <header className="no-print sticky top-0 z-30 bg-brand-900 text-white shadow-sm">
+      <header className="no-print sticky top-0 z-30 bg-gradient-to-l from-brand-950 via-brand-900 to-brand-800 text-white shadow-md border-b border-white/10">
         <div className="max-w-7xl mx-auto px-3 sm:px-5 py-3 flex items-center justify-between gap-3">
           {/* Right side: Brand Logo */}
           <Link to="/" className="flex items-center gap-2.5 min-w-0 group">
-            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-white/15 group-hover:bg-white/25 flex items-center justify-center shrink-0 transition-colors">
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-white/15 group-hover:bg-white/25 ring-1 ring-white/20 shadow-inner flex items-center justify-center shrink-0 transition-colors">
               <Building2 className="w-5 h-5" />
             </div>
             <div className="min-w-0">
