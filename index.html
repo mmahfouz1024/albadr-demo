@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>شركة البدر للتوريدات – نسخة تجريبية</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      (function () {
+        function showError(msg) {
+          var text = 'حصل خطأ أثناء التشغيل: ' + (msg || 'خطأ غير معروف');
+          var render = function () {
+            var existing = document.getElementById('albadr-runtime-error');
+            if (existing) {
+              existing.innerText = existing.innerText + '\n' + text;
+              return;
+            }
+            var box = document.createElement('div');
+            box.id = 'albadr-runtime-error';
+            box.dir = 'rtl';
+            box.style.cssText =
+              'position:fixed;bottom:16px;right:16px;left:16px;z-index:99999;background:#fef2f2;color:#991b1b;border:2px solid #dc2626;border-radius:12px;padding:14px 16px;font-family:Cairo,Segoe UI,Tahoma,sans-serif;font-size:14px;line-height:1.7;box-shadow:0 10px 25px rgba(0,0,0,0.15);white-space:pre-wrap;word-break:break-word;';
+            box.innerText = text;
+            if (document.body) {
+              document.body.appendChild(box);
+            }
+          };
+          if (document.body) {
+            render();
+          } else {
+            document.addEventListener('DOMContentLoaded', render);
+          }
+        }
+        window.onerror = function (message, source, lineno) {
+          var detail = String(message || '');
+          if (lineno) detail += ' (سطر ' + lineno + ')';
+          showError(detail);
+          return false;
+        };
+        if (window.addEventListener) {
+          window.addEventListener('unhandledrejection', function (event) {
+            var reason = event && event.reason;
+            var detail = reason && reason.message ? reason.message : String(reason || '');
+            showError(detail);
+          });
+        }
+      })();
+    </script>
+  </head>
+  <body class="bg-slate-50 text-slate-900 font-cairo antialiased">
+    <div id="root">
+      <div
+        dir="rtl"
+        style="
+          min-height: 100vh;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          padding: 24px 16px;
+          background: #f8fafc;
+          font-family: 'Cairo', 'Segoe UI', Tahoma, sans-serif;
+          color: #0f172a;
+        "
+      >
+        <div
+          style="
+            max-width: 460px;
+            width: 100%;
+            background: #ffffff;
+            border: 1px solid #cbd5e1;
+            border-radius: 16px;
+            padding: 24px;
+            text-align: center;
+            box-shadow: 0 4px 16px rgba(15, 23, 42, 0.08);
+          "
+        >
+          <h1 style="margin: 0 0 12px; font-size: 20px; font-weight: 800; color: #1e3a8a;">
+            شركة البدر للتوريدات – نسخة تجريبية
+          </h1>
+          <p style="margin: 0 0 16px; font-size: 14px; line-height: 1.8; color: #334155;">
+            لو الصفحة دي فضلت ظاهرة، يبقى الملف اتفتح في برنامج عرض مش بيشغّل البرنامج.
+          </p>
+          <ul
+            style="
+              margin: 0;
+              padding: 0 20px 0 0;
+              text-align: right;
+              font-size: 14px;
+              line-height: 2;
+              color: #1e293b;
+            "
+          >
+            <li>على أندرويد: نزّل الملف ثم اختار (فتح باستخدام) ← Google Chrome</li>
+            <li>على آيفون: افتح رابط النسخة التجريبية بدل الملف</li>
+            <li>أو افتح الملف من الكمبيوتر</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+    <noscript>
+      <div
+        dir="rtl"
+        style="
+          position: fixed;
+          inset: 0;
+          background: #f8fafc;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          padding: 20px;
+          font-family: 'Cairo', 'Segoe UI', Tahoma, sans-serif;
+          text-align: center;
+        "
+      >
+        <div
+          style="
+            max-width: 440px;
+            background: #fff7ed;
+            border: 2px solid #f59e0b;
+            border-radius: 14px;
+            padding: 20px;
+            color: #78350f;
+            font-size: 14px;
+            line-height: 1.8;
+          "
+        >
+          <strong>شركة البدر للتوريدات – نسخة تجريبية</strong><br />
+          المتصفح الحالي مش بيشغّل JavaScript. على أندرويد نزّل الملف واختار (فتح باستخدام) ← Google Chrome، أو على آيفون افتح رابط النسخة التجريبية، أو افتحه من الكمبيوتر.
+        </div>
+      </div>
+    </noscript>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

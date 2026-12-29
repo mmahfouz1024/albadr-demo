@@ -1,0 +1,108 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body {
+    font-family: 'Cairo', 'Segoe UI', Tahoma, sans-serif;
+    direction: rtl;
+  }
+
+  input,
+  select,
+  textarea,
+  button {
+    font-family: inherit;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.print-only {
+  display: none;
+}
+
+@page {
+  size: A4;
+  margin: 10mm;
+}
+
+@media print {
+  html,
+  body {
+    background: #fff !important;
+    color: #000 !important;
+    font-size: 11px !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+
+  .print-container {
+    margin: 0 !important;
+    padding: 0 !important;
+    max-width: none !important;
+    box-shadow: none !important;
+    border: none !important;
+  }
+
+  .print-table-wrap {
+    overflow: visible !important;
+  }
+
+  .print-table {
+    width: 100% !important;
+    border-collapse: collapse !important;
+    font-size: 10px !important;
+    color: #000 !important;
+  }
+
+  .print-table th,
+  .print-table td {
+    border: 1px solid #000 !important;
+    padding: 3px 4px !important;
+    color: #000 !important;
+    background: transparent !important;
+    white-space: nowrap;
+  }
+
+  .print-table th {
+    background: #e5e7eb !important;
+    font-weight: 700 !important;
+  }
+
+  .print-table .wrap-cell {
+    white-space: normal !important;
+  }
+
+  .print-summary-box {
+    border: 1px solid #000 !important;
+    color: #000 !important;
+    break-inside: avoid;
+  }
+
+  .print-summary-box td,
+  .print-summary-box th {
+    border: 1px solid #000 !important;
+    padding: 3px 6px !important;
+    color: #000 !important;
+  }
+
+  .print-signatures {
+    break-inside: avoid;
+  }
+
+  tr {
+    break-inside: avoid;
+  }
+}
