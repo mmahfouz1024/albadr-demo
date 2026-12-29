@@ -1,4 +1,4 @@
-export type PartyType = 'customer' | 'supplier'
+export type PartyType = 'customer' | 'supplier' | 'truck_owner'
 
 export interface Party {
   id: string
@@ -12,16 +12,16 @@ export interface Party {
 export interface Material {
   id: string
   name: string
-  unit: 'م3'
+  unit: string
 }
 
 export interface Truck {
   id: string
-  plate: string
-  trailerPlate?: string
+  plate: string // tractor / بابور
+  trailerPlate?: string // trailer / مقطورة
   driverName?: string
   capacityM3: number
-  supplierId?: string
+  supplierId?: string // owner_party_id
 }
 
 export interface Trip {
@@ -40,7 +40,7 @@ export interface Trip {
   notes?: string
 }
 
-export type PaymentKind = 'payment' | 'discount'
+export type PaymentKind = 'payment' | 'custody' | 'discount'
 export type PaymentMethod = 'نقدي' | 'تحويل' | 'شيك'
 
 export interface Payment {
@@ -53,17 +53,67 @@ export interface Payment {
   notes?: string
 }
 
+export interface TruckStatementRow {
+  id: string
+  sortOrder: number
+  truckId?: string
+  tractorPlate: string
+  trailerPlate?: string
+  tripsCount: number
+  cubic: number
+  discount: number
+  unitPrice: number
+  materialName: string
+  location: string
+}
+
+export interface TruckStatementCustody {
+  id: string
+  custodyDate: string // ISO YYYY-MM-DD
+  amount: number
+  notes?: string
+}
+
+export type StatementStatus = 'open' | 'settled'
+
+export interface TruckStatement {
+  id: string
+  statementNo: number
+  partyId: string
+  issueDate: string
+  periodFrom: string
+  periodTo: string
+  previousBalance: number
+  paymentOnAccount: number
+  status: StatementStatus
+  notes?: string
+  rows: TruckStatementRow[]
+  custodies: TruckStatementCustody[]
+}
+
 export interface Company {
+  id?: string
   name: string
   owner: string
   phones: string
+  address?: string
 }
 
-export interface DemoData {
+export interface UserProfile {
+  userId: string
+  fullName: string
+  email: string
+  role: 'admin' | 'accountant' | 'viewer'
+  isActive: boolean
+}
+
+export interface AppData {
   company: Company
   parties: Party[]
   materials: Material[]
   trucks: Truck[]
   trips: Trip[]
   payments: Payment[]
+  truckStatements: TruckStatement[]
+  profiles: UserProfile[]
 }

@@ -1,130 +1,733 @@
-import React, { createContext, useContext, useEffect, useReducer } from 'react'
-import type { Company, DemoData, Material, Party, Payment, Trip, Truck } from '../types'
-import { createSeedData } from './seed'
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react'
+import { supabase } from '../lib/supabase'
+import type {
+  AppData,
+  Company,
+  Material,
+  Party,
+  Payment,
+  Trip,
+  Truck,
+  TruckStatement,
+  TruckStatementCustody,
+  TruckStatementRow,
+  UserProfile,
+} from '../types'
 
-const STORAGE_KEY = 'albadr-demo-v1'
-
-type Action =
-  | { type: 'RESET' }
-  | { type: 'UPDATE_COMPANY'; payload: Company }
-  | { type: 'UPSERT_PARTY'; payload: Party }
-  | { type: 'DELETE_PARTY'; id: string }
-  | { type: 'UPSERT_MATERIAL'; payload: Material }
-  | { type: 'DELETE_MATERIAL'; id: string }
-  | { type: 'UPSERT_TRUCK'; payload: Truck }
-  | { type: 'DELETE_TRUCK'; id: string }
-  | { type: 'UPSERT_TRIP'; payload: Trip }
-  | { type: 'DELETE_TRIP'; id: string }
-  | { type: 'UPSERT_PAYMENT'; payload: Payment }
-  | { type: 'DELETE_PAYMENT'; id: string }
-
-function upsertById<T extends { id: string }>(items: T[], item: T): T[] {
-  const idx = items.findIndex((i) => i.id === item.id)
-  if (idx === -1) return [item, ...items]
-  const next = items.slice()
-  next[idx] = item
-  return next
+const EMPTY_DATA: AppData = {
+  company: {
+    name: 'شركة البدر للتوريدات',
+    owner: 'جمعة فرحات السرحاني',
+    phones: '01001263271 - 01207460891',
+  },
+  parties: [],
+  materials: [],
+  trucks: [],
+  trips: [],
+  payments: [],
+  truckStatements: [],
+  profiles: [],
 }
 
-function reducer(state: DemoData, action: Action): DemoData {
-  switch (action.type) {
-    case 'RESET':
-      return createSeedData()
-    case 'UPDATE_COMPANY':
-      return { ...state, company: action.payload }
-    case 'UPSERT_PARTY':
-      return { ...state, parties: upsertById(state.parties, action.payload) }
-    case 'DELETE_PARTY':
-      return { ...state, parties: state.parties.filter((p) => p.id !== action.id) }
-    case 'UPSERT_MATERIAL':
-      return { ...state, materials: upsertById(state.materials, action.payload) }
-    case 'DELETE_MATERIAL':
-      return { ...state, materials: state.materials.filter((m) => m.id !== action.id) }
-    case 'UPSERT_TRUCK':
-      return { ...state, trucks: upsertById(state.trucks, action.payload) }
-    case 'DELETE_TRUCK':
-      return { ...state, trucks: state.trucks.filter((t) => t.id !== action.id) }
-    case 'UPSERT_TRIP':
-      return { ...state, trips: upsertById(state.trips, action.payload) }
-    case 'DELETE_TRIP':
-      return { ...state, trips: state.trips.filter((t) => t.id !== action.id) }
-    case 'UPSERT_PAYMENT':
-      return { ...state, payments: upsertById(state.payments, action.payload) }
-    case 'DELETE_PAYMENT':
-      return { ...state, payments: state.payments.filter((p) => p.id !== action.id) }
-    default:
-      return state
-  }
+function isDbId(id: string | undefined): boolean {
+  return Boolean(id && /^\d+$/.test(id))
 }
 
-function loadInitialData(): DemoData {
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY)
-    if (!raw) return createSeedData()
-    const parsed = JSON.parse(raw) as Partial<DemoData>
-    if (
-      parsed &&
-      parsed.company &&
-      Array.isArray(parsed.parties) &&
-      Array.isArray(parsed.materials) &&
-      Array.isArray(parsed.trucks) &&
-      Array.isArray(parsed.trips) &&
-      Array.isArray(parsed.payments)
-    ) {
-      return parsed as DemoData
-    }
-  } catch {
-    // ignore corrupted localStorage or blocked file:// storage
+function translateDbError(err: { code?: string; message: string }): string {
+  if (err.code === '23503') {
+    return 'لا يمكن حذف هذا السجل لأنه مرتبط بحركات أو كشوفات أخرى.'
   }
-  return createSeedData()
+  if (err.code === '23505') {
+    return 'هذا السجل موجود بالفعل (قيمة مكررة).'
+  }
+  if (err.code === '42501') {
+    return 'ليس لديك صلاحية لتنفيذ هذه العملية.'
+  }
+  return err.message || 'حدث خطأ أثناء الاتصال بقاعدة البيانات.'
 }
 
 interface StoreContextValue {
-  data: DemoData
-  updateCompany: (company: Company) => void
-  upsertParty: (party: Party) => void
-  deleteParty: (id: string) => void
-  upsertMaterial: (material: Material) => void
-  deleteMaterial: (id: string) => void
-  upsertTruck: (truck: Truck) => void
-  deleteTruck: (id: string) => void
-  upsertTrip: (trip: Trip) => void
-  deleteTrip: (id: string) => void
-  upsertPayment: (payment: Payment) => void
-  deletePayment: (id: string) => void
-  resetDemo: () => void
+  data: AppData
+  loading: boolean
+  syncing: boolean
+  error: string | null
+  clearError: () => void
+  refreshAll: () => Promise<void>
+  updateCompany: (company: Company) => Promise<void>
+  upsertParty: (party: Party) => Promise<Party>
+  deleteParty: (id: string) => Promise<void>
+  upsertMaterial: (material: Material) => Promise<Material>
+  deleteMaterial: (id: string) => Promise<void>
+  upsertTruck: (truck: Truck) => Promise<Truck>
+  deleteTruck: (id: string) => Promise<void>
+  upsertTrip: (trip: Trip) => Promise<Trip>
+  deleteTrip: (id: string) => Promise<void>
+  upsertPayment: (payment: Payment) => Promise<Payment>
+  deletePayment: (id: string) => Promise<void>
+  saveTruckStatement: (stmt: Omit<TruckStatement, 'id' | 'statementNo'> & { id?: string; statementNo?: number }) => Promise<TruckStatement>
+  deleteTruckStatement: (id: string) => Promise<void>
 }
 
 const StoreContext = createContext<StoreContextValue | null>(null)
 
 export function StoreProvider({ children }: { children: React.ReactNode }) {
-  const [data, dispatch] = useReducer(reducer, undefined, loadInitialData)
+  const [data, setData] = useState<AppData>(EMPTY_DATA)
+  const [loading, setLoading] = useState(true)
+  const [syncing, setSyncing] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const fetchAll = useCallback(async (isInitial = false) => {
+    if (isInitial) setLoading(true)
+    else setSyncing(true)
+    setError(null)
+
+    try {
+      const [
+        companyRes,
+        partiesRes,
+        materialsRes,
+        trucksRes,
+        tripsRes,
+        paymentsRes,
+        stmtsRes,
+        profilesRes,
+      ] = await Promise.all([
+        supabase.from('company_settings').select('*').order('id', { ascending: true }).limit(1),
+        supabase.from('parties').select('*').order('name', { ascending: true }),
+        supabase.from('materials').select('*').order('id', { ascending: true }),
+        supabase.from('trucks').select('*').order('id', { ascending: true }),
+        supabase.from('trips').select('*').order('trip_date', { ascending: false }).order('id', { ascending: false }),
+        supabase.from('payments').select('*').order('payment_date', { ascending: false }).order('id', { ascending: false }),
+        supabase
+          .from('truck_statements')
+          .select('*, truck_statement_rows(*), truck_statement_custodies(*)')
+          .order('statement_no', { ascending: false }),
+        supabase.from('profiles').select('user_id, full_name, email, role, is_active').order('created_at', { ascending: true }),
+      ])
+
+      const firstErr =
+        companyRes.error ||
+        partiesRes.error ||
+        materialsRes.error ||
+        trucksRes.error ||
+        tripsRes.error ||
+        paymentsRes.error ||
+        stmtsRes.error
+
+      if (firstErr) {
+        throw new Error(translateDbError(firstErr))
+      }
+
+      const companyRow = companyRes.data?.[0]
+      const company: Company = companyRow
+        ? {
+            id: String(companyRow.id),
+            name: companyRow.name,
+            owner: companyRow.owner,
+            phones: companyRow.phones,
+            address: companyRow.address ?? undefined,
+          }
+        : EMPTY_DATA.company
+
+      const parties: Party[] = (partiesRes.data ?? []).map((r) => ({
+        id: String(r.id),
+        name: r.name,
+        type: r.type as Party['type'],
+        phone: r.phone ?? undefined,
+        notes: r.notes ?? undefined,
+        openingBalance: Number(r.opening_balance) || 0,
+      }))
+
+      const materials: Material[] = (materialsRes.data ?? []).map((r) => ({
+        id: String(r.id),
+        name: r.name,
+        unit: r.unit || 'م3',
+      }))
+
+      const trucks: Truck[] = (trucksRes.data ?? []).map((r) => ({
+        id: String(r.id),
+        plate: r.tractor_plate,
+        trailerPlate: r.trailer_plate ?? undefined,
+        driverName: r.driver_name ?? undefined,
+        capacityM3: Number(r.capacity_m3) || 0,
+        supplierId: r.owner_party_id !== null ? String(r.owner_party_id) : undefined,
+      }))
+
+      const trips: Trip[] = (tripsRes.data ?? []).map((r) => ({
+        id: String(r.id),
+        date: r.trip_date,
+        customerId: String(r.customer_id),
+        supplierId: r.supplier_id !== null ? String(r.supplier_id) : undefined,
+        truckId: r.truck_id !== null ? String(r.truck_id) : '',
+        materialId: String(r.material_id),
+        location: r.location,
+        voucherNo: r.voucher_no,
+        cubic: Number(r.cubic) || 0,
+        discount: Number(r.discount_cubic) || 0,
+        salePrice: Number(r.sale_price) || 0,
+        purchasePrice: Number(r.purchase_price) || 0,
+        notes: r.notes ?? undefined,
+      }))
+
+      const payments: Payment[] = (paymentsRes.data ?? []).map((r) => ({
+        id: String(r.id),
+        date: r.payment_date,
+        partyId: String(r.party_id),
+        amount: Number(r.amount) || 0,
+        kind: r.kind as Payment['kind'],
+        method: r.method as Payment['method'],
+        notes: r.notes ?? undefined,
+      }))
+
+      const truckStatements: TruckStatement[] = (stmtsRes.data ?? []).map((r) => {
+        const rowsRaw = (r.truck_statement_rows ?? []) as Array<{
+          id: number
+          sort_order: number
+          truck_id: number | null
+          tractor_plate: string
+          trailer_plate: string | null
+          trips_count: number
+          cubic: number
+          discount: number
+          unit_price: number
+          material_name: string
+          location: string
+        }>
+        const custodiesRaw = (r.truck_statement_custodies ?? []) as Array<{
+          id: number
+          custody_date: string
+          amount: number
+          notes: string | null
+        }>
+
+        const rows: TruckStatementRow[] = rowsRaw
+          .sort((a, b) => a.sort_order - b.sort_order || a.id - b.id)
+          .map((row) => ({
+            id: String(row.id),
+            sortOrder: row.sort_order,
+            truckId: row.truck_id !== null ? String(row.truck_id) : undefined,
+            tractorPlate: row.tractor_plate,
+            trailerPlate: row.trailer_plate ?? undefined,
+            tripsCount: Number(row.trips_count) || 0,
+            cubic: Number(row.cubic) || 0,
+            discount: Number(row.discount) || 0,
+            unitPrice: Number(row.unit_price) || 0,
+            materialName: row.material_name,
+            location: row.location,
+          }))
+
+        const custodies: TruckStatementCustody[] = custodiesRaw
+          .sort((a, b) => a.custody_date.localeCompare(b.custody_date) || a.id - b.id)
+          .map((c) => ({
+            id: String(c.id),
+            custodyDate: c.custody_date,
+            amount: Number(c.amount) || 0,
+            notes: c.notes ?? undefined,
+          }))
+
+        return {
+          id: String(r.id),
+          statementNo: Number(r.statement_no) || 0,
+          partyId: String(r.party_id),
+          issueDate: r.issue_date,
+          periodFrom: r.period_from,
+          periodTo: r.period_to,
+          previousBalance: Number(r.previous_balance) || 0,
+          paymentOnAccount: Number(r.payment_on_account) || 0,
+          status: r.status as TruckStatement['status'],
+          notes: r.notes ?? undefined,
+          rows,
+          custodies,
+        }
+      })
+
+      const profiles: UserProfile[] = (profilesRes.data ?? []).map((p) => ({
+        userId: p.user_id,
+        fullName: p.full_name,
+        email: p.email,
+        role: (p.role === 'admin' || p.role === 'viewer' ? p.role : 'accountant') as UserProfile['role'],
+        isActive: p.is_active,
+      }))
+
+      setData({
+        company,
+        parties,
+        materials,
+        trucks,
+        trips,
+        payments,
+        truckStatements,
+        profiles,
+      })
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'تعذر تحميل البيانات من الخادم.')
+    } finally {
+      setLoading(false)
+      setSyncing(false)
+    }
+  }, [])
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data))
-    } catch {
-      // ignore storage quota errors
-    }
-  }, [data])
+    fetchAll(true)
+  }, [fetchAll])
 
-  const value: StoreContextValue = {
-    data,
-    updateCompany: (payload) => dispatch({ type: 'UPDATE_COMPANY', payload }),
-    upsertParty: (payload) => dispatch({ type: 'UPSERT_PARTY', payload }),
-    deleteParty: (id) => dispatch({ type: 'DELETE_PARTY', id }),
-    upsertMaterial: (payload) => dispatch({ type: 'UPSERT_MATERIAL', payload }),
-    deleteMaterial: (id) => dispatch({ type: 'DELETE_MATERIAL', id }),
-    upsertTruck: (payload) => dispatch({ type: 'UPSERT_TRUCK', payload }),
-    deleteTruck: (id) => dispatch({ type: 'DELETE_TRUCK', id }),
-    upsertTrip: (payload) => dispatch({ type: 'UPSERT_TRIP', payload }),
-    deleteTrip: (id) => dispatch({ type: 'DELETE_TRIP', id }),
-    upsertPayment: (payload) => dispatch({ type: 'UPSERT_PAYMENT', payload }),
-    deletePayment: (id) => dispatch({ type: 'DELETE_PAYMENT', id }),
-    resetDemo: () => dispatch({ type: 'RESET' }),
+  const updateCompany = async (company: Company) => {
+    setError(null)
+    if (isDbId(company.id)) {
+      const { error: err } = await supabase
+        .from('company_settings')
+        .update({
+          name: company.name,
+          owner: company.owner,
+          phones: company.phones,
+          address: company.address ?? null,
+        })
+        .eq('id', Number(company.id))
+      if (err) {
+        const msg = translateDbError(err)
+        setError(msg)
+        throw new Error(msg)
+      }
+      setData((prev) => ({ ...prev, company }))
+    } else {
+      const { data: inserted, error: err } = await supabase
+        .from('company_settings')
+        .insert({
+          name: company.name,
+          owner: company.owner,
+          phones: company.phones,
+          address: company.address ?? null,
+        })
+        .select()
+        .single()
+      if (err) {
+        const msg = translateDbError(err)
+        setError(msg)
+        throw new Error(msg)
+      }
+      setData((prev) => ({
+        ...prev,
+        company: { ...company, id: String(inserted.id) },
+      }))
+    }
   }
 
-  return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>
+  const upsertParty = async (party: Party): Promise<Party> => {
+    setError(null)
+    const payload = {
+      name: party.name,
+      type: party.type,
+      phone: party.phone ?? null,
+      notes: party.notes ?? null,
+      opening_balance: party.openingBalance,
+    }
+    const query = isDbId(party.id)
+      ? supabase.from('parties').update(payload).eq('id', Number(party.id)).select().single()
+      : supabase.from('parties').insert(payload).select().single()
+    const { data: row, error: err } = await query
+    if (err) {
+      const msg = translateDbError(err)
+      setError(msg)
+      throw new Error(msg)
+    }
+    const saved: Party = {
+      id: String(row.id),
+      name: row.name,
+      type: row.type,
+      phone: row.phone ?? undefined,
+      notes: row.notes ?? undefined,
+      openingBalance: Number(row.opening_balance) || 0,
+    }
+    setData((prev) => {
+      const idx = prev.parties.findIndex((p) => p.id === saved.id)
+      const next = idx === -1 ? [...prev.parties, saved] : prev.parties.map((p) => (p.id === saved.id ? saved : p))
+      return { ...prev, parties: next.sort((a, b) => a.name.localeCompare(b.name, 'ar')) }
+    })
+    return saved
+  }
+
+  const deleteParty = async (id: string) => {
+    setError(null)
+    const { error: err } = await supabase.from('parties').delete().eq('id', Number(id))
+    if (err) {
+      const msg = translateDbError(err)
+      setError(msg)
+      throw new Error(msg)
+    }
+    setData((prev) => ({ ...prev, parties: prev.parties.filter((p) => p.id !== id) }))
+  }
+
+  const upsertMaterial = async (material: Material): Promise<Material> => {
+    setError(null)
+    const payload = { name: material.name, unit: material.unit || 'م3' }
+    const query = isDbId(material.id)
+      ? supabase.from('materials').update(payload).eq('id', Number(material.id)).select().single()
+      : supabase.from('materials').insert(payload).select().single()
+    const { data: row, error: err } = await query
+    if (err) {
+      const msg = translateDbError(err)
+      setError(msg)
+      throw new Error(msg)
+    }
+    const saved: Material = { id: String(row.id), name: row.name, unit: row.unit }
+    setData((prev) => {
+      const idx = prev.materials.findIndex((m) => m.id === saved.id)
+      const next = idx === -1 ? [...prev.materials, saved] : prev.materials.map((m) => (m.id === saved.id ? saved : m))
+      return { ...prev, materials: next }
+    })
+    return saved
+  }
+
+  const deleteMaterial = async (id: string) => {
+    setError(null)
+    const { error: err } = await supabase.from('materials').delete().eq('id', Number(id))
+    if (err) {
+      const msg = translateDbError(err)
+      setError(msg)
+      throw new Error(msg)
+    }
+    setData((prev) => ({ ...prev, materials: prev.materials.filter((m) => m.id !== id) }))
+  }
+
+  const upsertTruck = async (truck: Truck): Promise<Truck> => {
+    setError(null)
+    const payload = {
+      tractor_plate: truck.plate,
+      trailer_plate: truck.trailerPlate ?? null,
+      driver_name: truck.driverName ?? null,
+      capacity_m3: truck.capacityM3,
+      owner_party_id: truck.supplierId && isDbId(truck.supplierId) ? Number(truck.supplierId) : null,
+    }
+    const query = isDbId(truck.id)
+      ? supabase.from('trucks').update(payload).eq('id', Number(truck.id)).select().single()
+      : supabase.from('trucks').insert(payload).select().single()
+    const { data: row, error: err } = await query
+    if (err) {
+      const msg = translateDbError(err)
+      setError(msg)
+      throw new Error(msg)
+    }
+    const saved: Truck = {
+      id: String(row.id),
+      plate: row.tractor_plate,
+      trailerPlate: row.trailer_plate ?? undefined,
+      driverName: row.driver_name ?? undefined,
+      capacityM3: Number(row.capacity_m3) || 0,
+      supplierId: row.owner_party_id !== null ? String(row.owner_party_id) : undefined,
+    }
+    setData((prev) => {
+      const idx = prev.trucks.findIndex((t) => t.id === saved.id)
+      const next = idx === -1 ? [...prev.trucks, saved] : prev.trucks.map((t) => (t.id === saved.id ? saved : t))
+      return { ...prev, trucks: next }
+    })
+    return saved
+  }
+
+  const deleteTruck = async (id: string) => {
+    setError(null)
+    const { error: err } = await supabase.from('trucks').delete().eq('id', Number(id))
+    if (err) {
+      const msg = translateDbError(err)
+      setError(msg)
+      throw new Error(msg)
+    }
+    setData((prev) => ({ ...prev, trucks: prev.trucks.filter((t) => t.id !== id) }))
+  }
+
+  const upsertTrip = async (trip: Trip): Promise<Trip> => {
+    setError(null)
+    const payload = {
+      trip_date: trip.date,
+      customer_id: Number(trip.customerId),
+      supplier_id: trip.supplierId && isDbId(trip.supplierId) ? Number(trip.supplierId) : null,
+      truck_id: trip.truckId && isDbId(trip.truckId) ? Number(trip.truckId) : null,
+      material_id: Number(trip.materialId),
+      location: trip.location,
+      voucher_no: trip.voucherNo,
+      cubic: trip.cubic,
+      discount_cubic: trip.discount,
+      sale_price: trip.salePrice,
+      purchase_price: trip.purchasePrice,
+      notes: trip.notes ?? null,
+    }
+    const query = isDbId(trip.id)
+      ? supabase.from('trips').update(payload).eq('id', Number(trip.id)).select().single()
+      : supabase.from('trips').insert(payload).select().single()
+    const { data: row, error: err } = await query
+    if (err) {
+      const msg = translateDbError(err)
+      setError(msg)
+      throw new Error(msg)
+    }
+    const saved: Trip = {
+      id: String(row.id),
+      date: row.trip_date,
+      customerId: String(row.customer_id),
+      supplierId: row.supplier_id !== null ? String(row.supplier_id) : undefined,
+      truckId: row.truck_id !== null ? String(row.truck_id) : '',
+      materialId: String(row.material_id),
+      location: row.location,
+      voucherNo: row.voucher_no,
+      cubic: Number(row.cubic) || 0,
+      discount: Number(row.discount_cubic) || 0,
+      salePrice: Number(row.sale_price) || 0,
+      purchasePrice: Number(row.purchase_price) || 0,
+      notes: row.notes ?? undefined,
+    }
+    setData((prev) => {
+      const idx = prev.trips.findIndex((t) => t.id === saved.id)
+      const next = idx === -1 ? [saved, ...prev.trips] : prev.trips.map((t) => (t.id === saved.id ? saved : t))
+      return { ...prev, trips: next }
+    })
+    return saved
+  }
+
+  const deleteTrip = async (id: string) => {
+    setError(null)
+    const { error: err } = await supabase.from('trips').delete().eq('id', Number(id))
+    if (err) {
+      const msg = translateDbError(err)
+      setError(msg)
+      throw new Error(msg)
+    }
+    setData((prev) => ({ ...prev, trips: prev.trips.filter((t) => t.id !== id) }))
+  }
+
+  const upsertPayment = async (payment: Payment): Promise<Payment> => {
+    setError(null)
+    const payload = {
+      payment_date: payment.date,
+      party_id: Number(payment.partyId),
+      amount: payment.amount,
+      kind: payment.kind,
+      method: payment.method,
+      notes: payment.notes ?? null,
+    }
+    const query = isDbId(payment.id)
+      ? supabase.from('payments').update(payload).eq('id', Number(payment.id)).select().single()
+      : supabase.from('payments').insert(payload).select().single()
+    const { data: row, error: err } = await query
+    if (err) {
+      const msg = translateDbError(err)
+      setError(msg)
+      throw new Error(msg)
+    }
+    const saved: Payment = {
+      id: String(row.id),
+      date: row.payment_date,
+      partyId: String(row.party_id),
+      amount: Number(row.amount) || 0,
+      kind: row.kind,
+      method: row.method,
+      notes: row.notes ?? undefined,
+    }
+    setData((prev) => {
+      const idx = prev.payments.findIndex((p) => p.id === saved.id)
+      const next = idx === -1 ? [saved, ...prev.payments] : prev.payments.map((p) => (p.id === saved.id ? saved : p))
+      return { ...prev, payments: next }
+    })
+    return saved
+  }
+
+  const deletePayment = async (id: string) => {
+    setError(null)
+    const { error: err } = await supabase.from('payments').delete().eq('id', Number(id))
+    if (err) {
+      const msg = translateDbError(err)
+      setError(msg)
+      throw new Error(msg)
+    }
+    setData((prev) => ({ ...prev, payments: prev.payments.filter((p) => p.id !== id) }))
+  }
+
+  const saveTruckStatement = async (
+    stmt: Omit<TruckStatement, 'id' | 'statementNo'> & { id?: string; statementNo?: number },
+  ): Promise<TruckStatement> => {
+    setError(null)
+    const headerPayload = {
+      party_id: Number(stmt.partyId),
+      issue_date: stmt.issueDate,
+      period_from: stmt.periodFrom,
+      period_to: stmt.periodTo,
+      previous_balance: stmt.previousBalance,
+      payment_on_account: stmt.paymentOnAccount,
+      status: stmt.status,
+      notes: stmt.notes ?? null,
+    }
+
+    let statementRow: { id: number; statement_no: number }
+    if (isDbId(stmt.id)) {
+      const { data: updated, error: err } = await supabase
+        .from('truck_statements')
+        .update(headerPayload)
+        .eq('id', Number(stmt.id))
+        .select('id, statement_no')
+        .single()
+      if (err) {
+        const msg = translateDbError(err)
+        setError(msg)
+        throw new Error(msg)
+      }
+      statementRow = updated
+
+      const [delRows, delCust] = await Promise.all([
+        supabase.from('truck_statement_rows').delete().eq('statement_id', statementRow.id),
+        supabase.from('truck_statement_custodies').delete().eq('statement_id', statementRow.id),
+      ])
+      if (delRows.error || delCust.error) {
+        const msg = translateDbError((delRows.error || delCust.error)!)
+        setError(msg)
+        throw new Error(msg)
+      }
+    } else {
+      const { data: inserted, error: err } = await supabase
+        .from('truck_statements')
+        .insert(headerPayload)
+        .select('id, statement_no')
+        .single()
+      if (err) {
+        const msg = translateDbError(err)
+        setError(msg)
+        throw new Error(msg)
+      }
+      statementRow = inserted
+    }
+
+    let savedRows: TruckStatementRow[] = []
+    if (stmt.rows.length > 0) {
+      const rowsPayload = stmt.rows.map((r, idx) => ({
+        statement_id: statementRow.id,
+        sort_order: idx + 1,
+        truck_id: r.truckId && isDbId(r.truckId) ? Number(r.truckId) : null,
+        tractor_plate: r.tractorPlate,
+        trailer_plate: r.trailerPlate ?? null,
+        trips_count: r.tripsCount,
+        cubic: r.cubic,
+        discount: r.discount,
+        unit_price: r.unitPrice,
+        material_name: r.materialName,
+        location: r.location,
+      }))
+      const { data: insRows, error: rowsErr } = await supabase
+        .from('truck_statement_rows')
+        .insert(rowsPayload)
+        .select()
+      if (rowsErr) {
+        const msg = translateDbError(rowsErr)
+        setError(msg)
+        throw new Error(msg)
+      }
+      savedRows = (insRows ?? []).map((row) => ({
+        id: String(row.id),
+        sortOrder: row.sort_order,
+        truckId: row.truck_id !== null ? String(row.truck_id) : undefined,
+        tractorPlate: row.tractor_plate,
+        trailerPlate: row.trailer_plate ?? undefined,
+        tripsCount: Number(row.trips_count) || 0,
+        cubic: Number(row.cubic) || 0,
+        discount: Number(row.discount) || 0,
+        unitPrice: Number(row.unit_price) || 0,
+        materialName: row.material_name,
+        location: row.location,
+      }))
+    }
+
+    let savedCustodies: TruckStatementCustody[] = []
+    if (stmt.custodies.length > 0) {
+      const custPayload = stmt.custodies.map((c) => ({
+        statement_id: statementRow.id,
+        custody_date: c.custodyDate,
+        amount: c.amount,
+        notes: c.notes ?? null,
+      }))
+      const { data: insCust, error: custErr } = await supabase
+        .from('truck_statement_custodies')
+        .insert(custPayload)
+        .select()
+      if (custErr) {
+        const msg = translateDbError(custErr)
+        setError(msg)
+        throw new Error(msg)
+      }
+      savedCustodies = (insCust ?? []).map((c) => ({
+        id: String(c.id),
+        custodyDate: c.custody_date,
+        amount: Number(c.amount) || 0,
+        notes: c.notes ?? undefined,
+      }))
+    }
+
+    const full: TruckStatement = {
+      id: String(statementRow.id),
+      statementNo: Number(statementRow.statement_no) || 0,
+      partyId: stmt.partyId,
+      issueDate: stmt.issueDate,
+      periodFrom: stmt.periodFrom,
+      periodTo: stmt.periodTo,
+      previousBalance: stmt.previousBalance,
+      paymentOnAccount: stmt.paymentOnAccount,
+      status: stmt.status,
+      notes: stmt.notes,
+      rows: savedRows.sort((a, b) => a.sortOrder - b.sortOrder),
+      custodies: savedCustodies.sort((a, b) => a.custodyDate.localeCompare(b.custodyDate)),
+    }
+
+    setData((prev) => {
+      const idx = prev.truckStatements.findIndex((s) => s.id === full.id)
+      const next =
+        idx === -1
+          ? [full, ...prev.truckStatements]
+          : prev.truckStatements.map((s) => (s.id === full.id ? full : s))
+      return {
+        ...prev,
+        truckStatements: next.sort((a, b) => b.statementNo - a.statementNo),
+      }
+    })
+
+    return full
+  }
+
+  const deleteTruckStatement = async (id: string) => {
+    setError(null)
+    const { error: err } = await supabase.from('truck_statements').delete().eq('id', Number(id))
+    if (err) {
+      const msg = translateDbError(err)
+      setError(msg)
+      throw new Error(msg)
+    }
+    setData((prev) => ({
+      ...prev,
+      truckStatements: prev.truckStatements.filter((s) => s.id !== id),
+    }))
+  }
+
+  return (
+    <StoreContext.Provider
+      value={{
+        data,
+        loading,
+        syncing,
+        error,
+        clearError: () => setError(null),
+        refreshAll: () => fetchAll(false),
+        updateCompany,
+        upsertParty,
+        deleteParty,
+        upsertMaterial,
+        deleteMaterial,
+        upsertTruck,
+        deleteTruck,
+        upsertTrip,
+        deleteTrip,
+        upsertPayment,
+        deletePayment,
+        saveTruckStatement,
+        deleteTruckStatement,
+      }}
+    >
+      {children}
+    </StoreContext.Provider>
+  )
 }
 
 export function useStore(): StoreContextValue {

@@ -17,6 +17,12 @@ interface PaymentFormState {
   notes: string
 }
 
+const KIND_META: Record<PaymentKind, { label: string; cls: string }> = {
+  payment: { label: 'دفعة من الحساب', cls: 'bg-emerald-100 text-emerald-800' },
+  custody: { label: 'عُهدة', cls: 'bg-amber-100 text-amber-800' },
+  discount: { label: 'خصم / تسوية', cls: 'bg-rose-100 text-rose-800' },
+}
+
 export function Payments() {
   const { data, upsertPayment, deletePayment } = useStore()
 
@@ -27,6 +33,7 @@ export function Payments() {
 
   const [modalOpen, setModalOpen] = useState(false)
   const [form, setForm] = useState<PaymentFormState | null>(null)
+  const [saving, setSaving] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<Payment | null>(null)
 
   const partyMap = useMemo(() => new Map(data.parties.map((p) => [p.id, p])), [data.parties])
@@ -44,20 +51,22 @@ export function Payments() {
   }, [data.payments, partyFilter, kindFilter, from, to])
 
   const totalPayments = useMemo(
-    () =>
-      round2(filtered.filter((p) => p.kind === 'payment').reduce((s, p) => s + p.amount, 0)),
+    () => round2(filtered.filter((p) => p.kind === 'payment').reduce((s, p) => s + p.amount, 0)),
+    [filtered],
+  )
+  const totalCustodies = useMemo(
+    () => round2(filtered.filter((p) => p.kind === 'custody').reduce((s, p) => s + p.amount, 0)),
     [filtered],
   )
   const totalDiscounts = useMemo(
-    () =>
-      round2(filtered.filter((p) => p.kind === 'discount').reduce((s, p) => s + p.amount, 0)),
+    () => round2(filtered.filter((p) => p.kind === 'discount').reduce((s, p) => s + p.amount, 0)),
     [filtered],
   )
 
   const openNew = () => {
-    const latestDate = data.payments.map((p) => p.date).sort().slice(-1)[0] ?? '2026-12-27'
+    const today = new Date().toISOString().slice(0, 10)
     setForm({
-      date: latestDate,
+      date: today,
       partyId: data.parties[0]?.id ?? '',
       amount: '',
       kind: 'payment',
@@ -80,20 +89,27 @@ export function Payments() {
     setModalOpen(true)
   }
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!form) return
-    upsertPayment({
-      id: form.id ?? makeId(),
-      date: form.date,
-      partyId: form.partyId,
-      amount: Number(form.amount) || 0,
-      kind: form.kind,
-      method: form.method,
-      notes: form.notes.trim() || undefined,
-    })
-    setModalOpen(false)
-    setForm(null)
+    setSaving(true)
+    try {
+      await upsertPayment({
+        id: form.id ?? makeId(),
+        date: form.date,
+        partyId: form.partyId,
+        amount: Number(form.amount) || 0,
+        kind: form.kind,
+        method: form.method,
+        notes: form.notes.trim() || undefined,
+      })
+      setModalOpen(false)
+      setForm(null)
+    } catch {
+      // store surfaces error banner
+    } finally {
+      setSaving(false)
+    }
   }
 
   const hasFilters = Boolean(partyFilter || kindFilter || from || to)
@@ -102,9 +118,11 @@ export function Payments() {
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <h2 className="text-xl sm:text-2xl font-extrabold text-brand-900">الدفعات والخصومات</h2>
+          <h2 className="text-xl sm:text-2xl font-extrabold text-brand-900">
+            الدفعات والعُهد والخصومات
+          </h2>
           <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-            تسجيل دفعات العملاء والموردين وخصومات التسوية
+            تسجيل دفعات الحساب والعُهد المالية وخصومات التسوية
           </p>
         </div>
         <button
@@ -113,7 +131,7 @@ export function Payments() {
           className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-brand-900 text-white text-sm font-bold hover:bg-brand-800 shadow-sm"
         >
           <Plus className="w-4 h-4" />
-          إضافة دفعة / خصم
+          إضافة دفعة / عُهدة / خصم
         </button>
       </div>
 
@@ -130,7 +148,7 @@ export function Payments() {
               <option value="">الكل</option>
               {data.parties.map((p) => (
                 <option key={p.id} value={p.id}>
-                  {p.name} ({p.type === 'customer' ? 'عميل' : 'مورد'})
+                  {p.name}
                 </option>
               ))}
             </select>
@@ -143,7 +161,8 @@ export function Payments() {
               className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm bg-white focus:ring-2 focus:ring-brand-500 focus:outline-none"
             >
               <option value="">الكل</option>
-              <option value="payment">دفعة تحت الحساب</option>
+              <option value="payment">دفعة من الحساب</option>
+              <option value="custody">عُهدة</option>
               <option value="discount">خصم / تسوية</option>
             </select>
           </div>
@@ -185,8 +204,8 @@ export function Payments() {
         )}
       </div>
 
-      {/* Totals strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      {/* 3 Summary Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div className="bg-white rounded-2xl border border-slate-200 p-4 flex items-center justify-between">
           <span className="text-sm font-semibold text-slate-600">إجمالي الدفعات</span>
           <span className="text-lg font-extrabold text-emerald-700 tabular-nums">
@@ -194,8 +213,14 @@ export function Payments() {
           </span>
         </div>
         <div className="bg-white rounded-2xl border border-slate-200 p-4 flex items-center justify-between">
-          <span className="text-sm font-semibold text-slate-600">إجمالي الخصومات والتسويات</span>
+          <span className="text-sm font-semibold text-slate-600">إجمالي العُهد</span>
           <span className="text-lg font-extrabold text-amber-800 tabular-nums">
+            {formatMoney(totalCustodies)} ج.م
+          </span>
+        </div>
+        <div className="bg-white rounded-2xl border border-slate-200 p-4 flex items-center justify-between">
+          <span className="text-sm font-semibold text-slate-600">إجمالي الخصومات</span>
+          <span className="text-lg font-extrabold text-rose-700 tabular-nums">
             {formatMoney(totalDiscounts)} ج.م
           </span>
         </div>
@@ -221,12 +246,19 @@ export function Payments() {
               {filtered.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="py-10 text-center text-slate-400">
-                    لا توجد دفعات مطابقة
+                    لا توجد حركات مطابقة
                   </td>
                 </tr>
               ) : (
                 filtered.map((p) => {
                   const party = partyMap.get(p.partyId)
+                  const typeLabel =
+                    party?.type === 'truck_owner'
+                      ? 'صاحب عجل'
+                      : party?.type === 'customer'
+                        ? 'عميل'
+                        : 'مورد'
+                  const meta = KIND_META[p.kind]
                   return (
                     <tr key={p.id} className="hover:bg-slate-50">
                       <td className="py-2.5 px-3 whitespace-nowrap tabular-nums">
@@ -236,25 +268,13 @@ export function Payments() {
                         {party?.name ?? '—'}
                       </td>
                       <td className="py-2.5 px-3 whitespace-nowrap">
-                        <span
-                          className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
-                            party?.type === 'customer'
-                              ? 'bg-blue-100 text-brand-900'
-                              : 'bg-amber-100 text-amber-900'
-                          }`}
-                        >
-                          {party?.type === 'customer' ? 'عميل' : 'مورد'}
+                        <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-blue-50 text-brand-900">
+                          {typeLabel}
                         </span>
                       </td>
                       <td className="py-2.5 px-3 whitespace-nowrap">
-                        <span
-                          className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
-                            p.kind === 'payment'
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : 'bg-rose-100 text-rose-800'
-                          }`}
-                        >
-                          {p.kind === 'payment' ? 'دفعة تحت الحساب' : 'خصم / تسوية'}
+                        <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${meta.cls}`}>
+                          {meta.label}
                         </span>
                       </td>
                       <td className="py-2.5 px-3 whitespace-nowrap">{p.method}</td>
@@ -294,7 +314,7 @@ export function Payments() {
       {/* Add/Edit Modal */}
       <Modal
         open={modalOpen && form !== null}
-        title={form?.id ? 'تعديل دفعة / خصم' : 'إضافة دفعة / خصم'}
+        title={form?.id ? 'تعديل حركة مالية' : 'إضافة دفعة / عُهدة / خصم'}
         onClose={() => {
           setModalOpen(false)
           setForm(null)
@@ -321,7 +341,8 @@ export function Payments() {
                   onChange={(e) => setForm({ ...form, kind: e.target.value as PaymentKind })}
                   className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white focus:ring-2 focus:ring-brand-500 focus:outline-none"
                 >
-                  <option value="payment">دفعة تحت الحساب</option>
+                  <option value="payment">دفعة من الحساب</option>
+                  <option value="custody">عُهدة</option>
                   <option value="discount">خصم / تسوية</option>
                 </select>
               </div>
@@ -335,10 +356,10 @@ export function Payments() {
                 onChange={(e) => setForm({ ...form, partyId: e.target.value })}
                 className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white focus:ring-2 focus:ring-brand-500 focus:outline-none"
               >
-                <option value="">اختر العميل أو المورد</option>
+                <option value="">اختر الجهة</option>
                 {data.parties.map((p) => (
                   <option key={p.id} value={p.id}>
-                    {p.name} ({p.type === 'customer' ? 'عميل' : 'مورد'})
+                    {p.name}
                   </option>
                 ))}
               </select>
@@ -377,7 +398,7 @@ export function Payments() {
                 type="text"
                 value={form.notes}
                 onChange={(e) => setForm({ ...form, notes: e.target.value })}
-                placeholder="مثال: دفعة تحت الحساب، خصم تسوية..."
+                placeholder="مثال: دفعة تحت الحساب، عهدة سولار..."
                 className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-brand-500 focus:outline-none"
               />
             </div>
@@ -395,9 +416,10 @@ export function Payments() {
               </button>
               <button
                 type="submit"
-                className="px-5 py-2 rounded-xl text-sm font-bold text-white bg-brand-900 hover:bg-brand-800"
+                disabled={saving}
+                className="px-5 py-2 rounded-xl text-sm font-bold text-white bg-brand-900 hover:bg-brand-800 disabled:opacity-60"
               >
-                حفظ
+                {saving ? 'جاري الحفظ...' : 'حفظ'}
               </button>
             </div>
           </form>
@@ -406,7 +428,7 @@ export function Payments() {
 
       <ConfirmDialog
         open={deleteTarget !== null}
-        title="حذف دفعة"
+        title="حذف حركة مالية"
         message={
           deleteTarget
             ? `هل أنت متأكد من حذف مبلغ ${formatMoney(deleteTarget.amount)} ج.م بتاريخ ${formatDate(deleteTarget.date)}؟`
@@ -415,7 +437,7 @@ export function Payments() {
         confirmLabel="حذف"
         danger
         onConfirm={() => {
-          if (deleteTarget) deletePayment(deleteTarget.id)
+          if (deleteTarget) deletePayment(deleteTarget.id).catch(() => {})
         }}
         onCancel={() => setDeleteTarget(null)}
       />

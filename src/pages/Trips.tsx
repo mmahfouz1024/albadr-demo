@@ -213,7 +213,7 @@ export function Trips() {
     })
   }
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!form) return
     const trip: Trip = {
@@ -231,9 +231,13 @@ export function Trips() {
       purchasePrice: Number(form.purchasePrice) || 0,
       notes: form.notes.trim() || undefined,
     }
-    upsertTrip(trip)
-    setModalOpen(false)
-    setForm(null)
+    try {
+      await upsertTrip(trip)
+      setModalOpen(false)
+      setForm(null)
+    } catch {
+      // store displays error banner
+    }
   }
 
   const clearFilters = () => {
@@ -825,7 +829,7 @@ export function Trips() {
         confirmLabel="حذف"
         danger
         onConfirm={() => {
-          if (deleteTarget) deleteTrip(deleteTarget.id)
+          if (deleteTarget) deleteTrip(deleteTarget.id).catch(() => {})
         }}
         onCancel={() => setDeleteTarget(null)}
       />

@@ -1,4 +1,12 @@
-import type { DemoData, Material, Party, Payment, Trip } from '../types'
+import type {
+  AppData,
+  Material,
+  Party,
+  Payment,
+  Trip,
+  TruckStatement,
+  TruckStatementRow,
+} from '../types'
 import { formatDate } from './format'
 
 export interface TripTotals {
@@ -12,12 +20,72 @@ export function round2(n: number): number {
   return Math.round((n + Number.EPSILON) * 100) / 100
 }
 
-export function calcTrip(trip: Pick<Trip, 'cubic' | 'discount' | 'salePrice' | 'purchasePrice'>): TripTotals {
+export function calcTrip(
+  trip: Pick<Trip, 'cubic' | 'discount' | 'salePrice' | 'purchasePrice'>,
+): TripTotals {
   const net = round2(Math.max(0, trip.cubic - trip.discount))
   const saleTotal = round2(net * trip.salePrice)
   const purchaseTotal = round2(net * trip.purchasePrice)
   const profit = round2(saleTotal - purchaseTotal)
   return { net, saleTotal, purchaseTotal, profit }
+}
+
+export function calcTruckStatementRow(
+  row: Pick<TruckStatementRow, 'tripsCount' | 'cubic' | 'discount' | 'unitPrice'>,
+): { totalMeters: number; total: number } {
+  const totalMeters = round2(Math.max(0, row.tripsCount * row.cubic - row.discount))
+  const total = round2(totalMeters * row.unitPrice)
+  return { totalMeters, total }
+}
+
+export interface TruckStatementSummary {
+  totalTrips: number
+  totalDiscount: number
+  totalMeters: number
+  dueTotal: number
+  previousBalance: number
+  grandTotal: number
+  custodyTotal: number
+  paymentOnAccount: number
+  remaining: number
+}
+
+export function calcTruckStatementSummary(
+  stmt: Pick<TruckStatement, 'rows' | 'custodies' | 'previousBalance' | 'paymentOnAccount'>,
+): TruckStatementSummary {
+  let totalTrips = 0
+  let totalDiscount = 0
+  let totalMeters = 0
+  let dueTotal = 0
+
+  for (const r of stmt.rows) {
+    const c = calcTruckStatementRow(r)
+    totalTrips += Number(r.tripsCount) || 0
+    totalDiscount += Number(r.discount) || 0
+    totalMeters += c.totalMeters
+    dueTotal += c.total
+  }
+
+  const custodyTotal = round2(
+    stmt.custodies.reduce((s, c) => s + (Number(c.amount) || 0), 0),
+  )
+  const previousBalance = round2(Number(stmt.previousBalance) || 0)
+  const paymentOnAccount = round2(Number(stmt.paymentOnAccount) || 0)
+  const roundedDue = round2(dueTotal)
+  const grandTotal = round2(roundedDue + previousBalance)
+  const remaining = round2(grandTotal - custodyTotal - paymentOnAccount)
+
+  return {
+    totalTrips,
+    totalDiscount: round2(totalDiscount),
+    totalMeters: round2(totalMeters),
+    dueTotal: roundedDue,
+    previousBalance,
+    grandTotal,
+    custodyTotal,
+    paymentOnAccount,
+    remaining,
+  }
 }
 
 export function getPartyTrips(trips: Trip[], party: Party): Trip[] {
@@ -36,7 +104,22 @@ export function getTripPriceForParty(trip: Trip, partyType: Party['type']): numb
   return partyType === 'customer' ? trip.salePrice : trip.purchasePrice
 }
 
-export function calcPartyBalance(party: Party, trips: Trip[], payments: Payment[]): number {
+export function calcPartyBalance(
+  party: Party,
+  trips: Trip[],
+  payments: Payment[],
+  truckStatements?: TruckStatement[],
+): number {
+  if (party.type === 'truck_owner' && truckStatements) {
+    const own = truckStatements
+      .filter((s) => s.partyId === party.id)
+      .sort((a, b) => b.issueDate.localeCompare(a.issueDate) || b.statementNo - a.statementNo)
+    if (own.length > 0) {
+      return calcTruckStatementSummary(own[0]).remaining
+    }
+    return round2(party.openingBalance)
+  }
+
   const partyTrips = getPartyTrips(trips, party)
   const tripsSum = partyTrips.reduce((sum, t) => sum + getTripAmountForParty(t, party.type), 0)
   const paySum = payments
@@ -45,7 +128,12 @@ export function calcPartyBalance(party: Party, trips: Trip[], payments: Payment[
   return round2(party.openingBalance + tripsSum - paySum)
 }
 
-export function balanceBefore(party: Party, dateIso: string, trips: Trip[], payments: Payment[]): number {
+export function balanceBefore(
+  party: Party,
+  dateIso: string,
+  trips: Trip[],
+  payments: Payment[],
+): number {
   const tripsSum = getPartyTrips(trips, party)
     .filter((t) => t.date < dateIso)
     .reduce((sum, t) => sum + getTripAmountForParty(t, party.type), 0)
@@ -59,6 +147,7 @@ export interface StatementSummary {
   dueInPeriod: number
   previousBalance: number
   totalWithPrevious: number
+  custodiesTotal: number
   discounts: number
   paymentsTotal: number
   remaining: number
@@ -94,15 +183,20 @@ export function buildStatementData(
   const totalDiscountCubic = round2(trips.reduce((s, t) => s + t.discount, 0))
   const totalNetCubic = round2(trips.reduce((s, t) => s + calcTrip(t).net, 0))
 
-  const previousBalance = from ? balanceBefore(party, from, allTrips, allPayments) : round2(party.openingBalance)
+  const previousBalance = from
+    ? balanceBefore(party, from, allTrips, allPayments)
+    : round2(party.openingBalance)
   const totalWithPrevious = round2(previousBalance + dueInPeriod)
+  const custodiesTotal = round2(
+    payments.filter((p) => p.kind === 'custody').reduce((s, p) => s + p.amount, 0),
+  )
   const discounts = round2(
     payments.filter((p) => p.kind === 'discount').reduce((s, p) => s + p.amount, 0),
   )
   const paymentsTotal = round2(
     payments.filter((p) => p.kind === 'payment').reduce((s, p) => s + p.amount, 0),
   )
-  const remaining = round2(totalWithPrevious - discounts - paymentsTotal)
+  const remaining = round2(totalWithPrevious - custodiesTotal - discounts - paymentsTotal)
 
   return {
     trips,
@@ -111,6 +205,7 @@ export function buildStatementData(
       dueInPeriod,
       previousBalance,
       totalWithPrevious,
+      custodiesTotal,
       discounts,
       paymentsTotal,
       remaining,
@@ -132,17 +227,14 @@ export interface LedgerRow {
   debit: number
   credit: number
   balance: number
-  rowType: 'opening' | 'trip' | 'payment' | 'discount'
+  rowType: 'opening' | 'trip' | 'payment' | 'custody' | 'discount'
 }
 
-/**
- * Week starting Saturday (day 6 in JS UTC weekday where Sun=0..Sat=6).
- */
 export function getWeekStartSaturday(iso: string): string {
   const [y, m, d] = iso.split('-').map(Number)
   const dt = new Date(Date.UTC(y, m - 1, d))
-  const dow = dt.getUTCDay() // 0 Sun, 6 Sat
-  const diff = (dow + 1) % 7 // Sat->0, Sun->1, Mon->2, ..., Fri->6
+  const dow = dt.getUTCDay()
+  const diff = (dow + 1) % 7
   dt.setUTCDate(dt.getUTCDate() - diff)
   const yy = dt.getUTCFullYear()
   const mm = String(dt.getUTCMonth() + 1).padStart(2, '0')
@@ -169,7 +261,7 @@ export function buildLedgerRows(
     description: string
     debit: number
     credit: number
-    rowType: 'trip' | 'payment' | 'discount'
+    rowType: 'trip' | 'payment' | 'custody' | 'discount'
   }
 
   const entries: RawEntry[] = []
@@ -257,10 +349,14 @@ export function buildLedgerRows(
   }
 
   for (const p of statement.payments) {
-    const desc =
-      p.kind === 'discount'
-        ? p.notes?.trim() || 'خصم وتسوية'
-        : `صرف دفعة تحت الحساب${p.notes ? ` (${p.notes})` : ''}`
+    let desc = ''
+    if (p.kind === 'discount') {
+      desc = p.notes?.trim() || 'خصم وتسوية'
+    } else if (p.kind === 'custody') {
+      desc = `عُهدة${p.notes ? ` (${p.notes})` : ''}`
+    } else {
+      desc = `صرف دفعة تحت الحساب${p.notes ? ` (${p.notes})` : ''}`
+    }
     entries.push({
       id: `p-${p.id}`,
       sortDate: p.date,
@@ -313,25 +409,42 @@ export function buildLedgerRows(
   return rows
 }
 
-export function getLastSalePrice(trips: Trip[], customerId: string, materialId: string): number | undefined {
+export function getLastSalePrice(
+  trips: Trip[],
+  customerId: string,
+  materialId: string,
+): number | undefined {
   const matches = trips
     .filter((t) => t.customerId === customerId && t.materialId === materialId)
     .sort((a, b) => b.date.localeCompare(a.date))
   return matches[0]?.salePrice
 }
 
-export function getLastPurchasePrice(trips: Trip[], supplierId: string, materialId: string): number | undefined {
+export function getLastPurchasePrice(
+  trips: Trip[],
+  supplierId: string,
+  materialId: string,
+): number | undefined {
   const matches = trips
     .filter((t) => t.supplierId === supplierId && t.materialId === materialId)
     .sort((a, b) => b.date.localeCompare(a.date))
   return matches[0]?.purchasePrice
 }
 
-export function getUniqueLocations(trips: Trip[]): string[] {
-  return Array.from(new Set(trips.map((t) => t.location.trim()).filter(Boolean))).sort()
+export function getUniqueLocations(trips: Trip[], truckStatements: TruckStatement[] = []): string[] {
+  const set = new Set<string>()
+  for (const t of trips) {
+    if (t.location.trim()) set.add(t.location.trim())
+  }
+  for (const s of truckStatements) {
+    for (const r of s.rows) {
+      if (r.location.trim()) set.add(r.location.trim())
+    }
+  }
+  return Array.from(set).sort()
 }
 
-export function getMonthTotals(data: DemoData, ym: string) {
+export function getMonthTotals(data: AppData, ym: string) {
   const trips = data.trips.filter((t) => t.date.startsWith(ym))
   let sales = 0
   let purchases = 0

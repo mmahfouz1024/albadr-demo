@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react'
-import { Check, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react'
+import React, { useEffect, useMemo, useState } from 'react'
+import { Check, Pencil, Plus, ShieldCheck, Trash2 } from 'lucide-react'
 import { useStore } from '../data/store'
 import type { Material, Truck } from '../types'
 import { makeId } from '../lib/format'
@@ -20,6 +20,12 @@ interface MaterialFormState {
   name: string
 }
 
+const ROLE_LABELS: Record<string, string> = {
+  admin: 'مدير النظام',
+  accountant: 'محاسب',
+  viewer: 'مشاهد فقط',
+}
+
 export function Settings() {
   const {
     data,
@@ -28,77 +34,87 @@ export function Settings() {
     deleteTruck,
     upsertMaterial,
     deleteMaterial,
-    resetDemo,
   } = useStore()
 
-  // Company form
   const [companyName, setCompanyName] = useState(data.company.name)
   const [companyOwner, setCompanyOwner] = useState(data.company.owner)
   const [companyPhones, setCompanyPhones] = useState(data.company.phones)
   const [savedFlag, setSavedFlag] = useState(false)
+  const [savingCompany, setSavingCompany] = useState(false)
 
-  // Trucks modal
+  useEffect(() => {
+    setCompanyName(data.company.name)
+    setCompanyOwner(data.company.owner)
+    setCompanyPhones(data.company.phones)
+  }, [data.company])
+
   const [truckModal, setTruckModal] = useState(false)
   const [truckForm, setTruckForm] = useState<TruckFormState | null>(null)
   const [deleteTruckTarget, setDeleteTruckTarget] = useState<Truck | null>(null)
 
-  // Materials modal
   const [materialModal, setMaterialModal] = useState(false)
   const [materialForm, setMaterialForm] = useState<MaterialFormState | null>(null)
   const [deleteMaterialTarget, setDeleteMaterialTarget] = useState<Material | null>(null)
 
-  // Reset confirm
-  const [resetOpen, setResetOpen] = useState(false)
-
-  const suppliers = useMemo(
-    () => data.parties.filter((p) => p.type === 'supplier'),
+  const owners = useMemo(
+    () => data.parties.filter((p) => p.type === 'truck_owner' || p.type === 'supplier'),
     [data.parties],
   )
-  const supplierMap = useMemo(() => new Map(suppliers.map((s) => [s.id, s.name])), [suppliers])
+  const ownerMap = useMemo(() => new Map(data.parties.map((p) => [p.id, p.name])), [data.parties])
 
-  const handleSaveCompany = (e: React.FormEvent) => {
+  const handleSaveCompany = async (e: React.FormEvent) => {
     e.preventDefault()
-    updateCompany({
-      name: companyName.trim(),
-      owner: companyOwner.trim(),
-      phones: companyPhones.trim(),
-    })
-    setSavedFlag(true)
-    setTimeout(() => setSavedFlag(false), 2000)
+    setSavingCompany(true)
+    try {
+      await updateCompany({
+        id: data.company.id,
+        name: companyName.trim(),
+        owner: companyOwner.trim(),
+        phones: companyPhones.trim(),
+        address: data.company.address,
+      })
+      setSavedFlag(true)
+      setTimeout(() => setSavedFlag(false), 2500)
+    } catch {
+      // store surfaces error banner
+    } finally {
+      setSavingCompany(false)
+    }
   }
 
-  const handleSaveTruck = (e: React.FormEvent) => {
+  const handleSaveTruck = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!truckForm) return
-    upsertTruck({
-      id: truckForm.id ?? makeId(),
-      plate: truckForm.plate.trim(),
-      trailerPlate: truckForm.trailerPlate.trim() || undefined,
-      driverName: truckForm.driverName.trim() || undefined,
-      capacityM3: Number(truckForm.capacityM3) || 0,
-      supplierId: truckForm.supplierId || undefined,
-    })
-    setTruckModal(false)
-    setTruckForm(null)
+    try {
+      await upsertTruck({
+        id: truckForm.id ?? makeId(),
+        plate: truckForm.plate.trim(),
+        trailerPlate: truckForm.trailerPlate.trim() || undefined,
+        driverName: truckForm.driverName.trim() || undefined,
+        capacityM3: Number(truckForm.capacityM3) || 0,
+        supplierId: truckForm.supplierId || undefined,
+      })
+      setTruckModal(false)
+      setTruckForm(null)
+    } catch {
+      // store surfaces error
+    }
   }
 
-  const handleSaveMaterial = (e: React.FormEvent) => {
+  const handleSaveMaterial = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!materialForm) return
-    upsertMaterial({
-      id: materialForm.id ?? makeId(),
-      name: materialForm.name.trim(),
-      unit: 'م3',
-    })
-    setMaterialModal(false)
-    setMaterialForm(null)
-  }
-
-  const handleReset = () => {
-    resetDemo()
-    setCompanyName('شركة البدر للتوريدات')
-    setCompanyOwner('جمعة فرحات السرحاني')
-    setCompanyPhones('01001263271 - 01207460891')
+    try {
+      await upsertMaterial({
+        id: materialForm.id ?? makeId(),
+        name: materialForm.name.trim(),
+        unit: 'م3',
+      })
+      setMaterialModal(false)
+      setMaterialForm(null)
+    } catch {
+      // store surfaces error
+    }
   }
 
   return (
@@ -108,7 +124,7 @@ export function Settings() {
           الإعدادات والبيانات الأساسية
         </h2>
         <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-          بيانات الشركة والسيارات والتكعيب الثابت وأنواع الخامات
+          بيانات الشركة والسيارات (بابور / مقطورة) وأنواع الخامات والمستخدمين المصرح لهم
         </p>
       </div>
 
@@ -122,7 +138,7 @@ export function Settings() {
           {savedFlag && (
             <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full">
               <Check className="w-3.5 h-3.5" />
-              تم الحفظ
+              تم الحفظ في قاعدة البيانات
             </span>
           )}
         </div>
@@ -162,9 +178,10 @@ export function Settings() {
         <div className="flex justify-end">
           <button
             type="submit"
-            className="px-5 py-2 rounded-xl bg-brand-900 text-white text-sm font-bold hover:bg-brand-800"
+            disabled={savingCompany}
+            className="px-5 py-2 rounded-xl bg-brand-900 text-white text-sm font-bold hover:bg-brand-800 disabled:opacity-60"
           >
-            حفظ بيانات الشركة
+            {savingCompany ? 'جاري الحفظ...' : 'حفظ بيانات الشركة'}
           </button>
         </div>
       </form>
@@ -177,7 +194,7 @@ export function Settings() {
               السيارات والتكعيب الثابت ({data.trucks.length})
             </h3>
             <p className="text-xs text-slate-500">
-              عند اختيار السيارة في النقلة يتم ملء التكعيب والمورد تلقائياً
+              عند اختيار السيارة يتم ملء الباور والمقطورة والتكعيب تلقائياً
             </p>
           </div>
           <button
@@ -188,7 +205,7 @@ export function Settings() {
                 trailerPlate: '',
                 driverName: '',
                 capacityM3: '',
-                supplierId: suppliers[0]?.id ?? '',
+                supplierId: owners[0]?.id ?? '',
               })
               setTruckModal(true)
             }}
@@ -202,12 +219,12 @@ export function Settings() {
           <table className="w-full text-sm">
             <thead className="bg-slate-50 text-slate-600 text-xs">
               <tr>
-                <th className="py-2.5 px-3 text-right font-bold whitespace-nowrap">باور</th>
+                <th className="py-2.5 px-3 text-right font-bold whitespace-nowrap">بابور</th>
                 <th className="py-2.5 px-3 text-right font-bold whitespace-nowrap">مقطورة</th>
                 <th className="py-2.5 px-3 text-right font-bold whitespace-nowrap">السائق</th>
                 <th className="py-2.5 px-3 text-right font-bold whitespace-nowrap">التكعيب (م3)</th>
                 <th className="py-2.5 px-3 text-right font-bold whitespace-nowrap">
-                  المورد / شركة النقل
+                  صاحب العجل / المورد
                 </th>
                 <th className="py-2.5 px-3 text-center font-bold whitespace-nowrap">إجراءات</th>
               </tr>
@@ -222,7 +239,7 @@ export function Settings() {
                     {tr.capacityM3} م3
                   </td>
                   <td className="py-2 px-3 whitespace-nowrap">
-                    {tr.supplierId ? (supplierMap.get(tr.supplierId) ?? '—') : '—'}
+                    {tr.supplierId ? (ownerMap.get(tr.supplierId) ?? '—') : '—'}
                   </td>
                   <td className="py-2 px-3 whitespace-nowrap">
                     <div className="flex items-center justify-center gap-1">
@@ -309,22 +326,55 @@ export function Settings() {
         </div>
       </div>
 
-      {/* Reset Demo */}
-      <div className="bg-rose-50 border border-rose-200 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h3 className="text-base font-bold text-rose-900">إعادة البيانات التجريبية</h3>
-          <p className="text-xs sm:text-sm text-rose-700 mt-0.5">
-            سيتم مسح أي تعديلات قمت بها وإرجاع بيانات العرض الأصلية (أجياد والفرسان).
-          </p>
+      {/* Authorized Users (read-only from public.profiles) */}
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 flex items-center gap-2">
+          <ShieldCheck className="w-5 h-5 text-emerald-600" />
+          <div>
+            <h3 className="text-base font-bold text-slate-900">
+              المستخدمون المصرح لهم ({data.profiles.length})
+            </h3>
+            <p className="text-xs text-slate-500">
+              إدارة إضافة أو إيقاف الحسابات تتم من لوحة Supabase Auth للحفاظ على الأمان
+            </p>
+          </div>
         </div>
-        <button
-          type="button"
-          onClick={() => setResetOpen(true)}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-rose-600 text-white text-sm font-bold hover:bg-rose-700 shrink-0"
-        >
-          <RotateCcw className="w-4 h-4" />
-          إعادة البيانات التجريبية
-        </button>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="bg-slate-50 text-slate-600 text-xs">
+              <tr>
+                <th className="py-2.5 px-3 text-right font-bold">الاسم</th>
+                <th className="py-2.5 px-3 text-right font-bold">البريد الإلكتروني</th>
+                <th className="py-2.5 px-3 text-right font-bold">الصلاحية</th>
+                <th className="py-2.5 px-3 text-right font-bold">الحالة</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {data.profiles.map((u) => (
+                <tr key={u.userId}>
+                  <td className="py-2.5 px-3 font-bold text-slate-800">{u.fullName}</td>
+                  <td className="py-2.5 px-3 text-slate-600 tabular-nums" dir="ltr">
+                    {u.email}
+                  </td>
+                  <td className="py-2.5 px-3">
+                    <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-blue-50 text-brand-900">
+                      {ROLE_LABELS[u.role] ?? u.role}
+                    </span>
+                  </td>
+                  <td className="py-2.5 px-3">
+                    <span
+                      className={`text-xs font-bold px-2 py-0.5 rounded-full ${
+                        u.isActive ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
+                      }`}
+                    >
+                      {u.isActive ? 'نشط' : 'موقوف'}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
 
       {/* Truck Modal */}
@@ -341,7 +391,7 @@ export function Settings() {
           <form onSubmit={handleSaveTruck} className="space-y-3.5">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">رقم الباور *</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">رقم البابور *</label>
                 <input
                   type="text"
                   required
@@ -386,14 +436,16 @@ export function Settings() {
               </div>
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">المورد التابع له</label>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                صاحب العجل / المورد
+              </label>
               <select
                 value={truckForm.supplierId}
                 onChange={(e) => setTruckForm({ ...truckForm, supplierId: e.target.value })}
                 className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white focus:ring-2 focus:ring-brand-500 focus:outline-none"
               >
-                <option value="">— بدون مورد —</option>
-                {suppliers.map((s) => (
+                <option value="">— غير محدد —</option>
+                {owners.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.name}
                   </option>
@@ -475,7 +527,7 @@ export function Settings() {
         confirmLabel="حذف"
         danger
         onConfirm={() => {
-          if (deleteTruckTarget) deleteTruck(deleteTruckTarget.id)
+          if (deleteTruckTarget) deleteTruck(deleteTruckTarget.id).catch(() => {})
         }}
         onCancel={() => setDeleteTruckTarget(null)}
       />
@@ -489,19 +541,9 @@ export function Settings() {
         confirmLabel="حذف"
         danger
         onConfirm={() => {
-          if (deleteMaterialTarget) deleteMaterial(deleteMaterialTarget.id)
+          if (deleteMaterialTarget) deleteMaterial(deleteMaterialTarget.id).catch(() => {})
         }}
         onCancel={() => setDeleteMaterialTarget(null)}
-      />
-
-      <ConfirmDialog
-        open={resetOpen}
-        title="إعادة البيانات التجريبية"
-        message="هل أنت متأكد؟ سيتم حذف كل التعديلات المحلية وإعادة البيانات التجريبية الأصلية."
-        confirmLabel="إعادة التعيين"
-        danger
-        onConfirm={handleReset}
-        onCancel={() => setResetOpen(false)}
       />
     </div>
   )

@@ -1,15 +1,20 @@
 import React from 'react'
 import { Link, NavLink, useLocation } from 'react-router-dom'
 import {
+  AlertTriangle,
   BarChart3,
   Building2,
   CreditCard,
   FileSpreadsheet,
   LayoutGrid,
+  LogOut,
+  RefreshCw,
   Settings,
   Truck,
   Users,
+  X,
 } from 'lucide-react'
+import { useAuth } from '../data/auth'
 import { useStore } from '../data/store'
 
 interface NavItem {
@@ -19,29 +24,25 @@ interface NavItem {
 }
 
 const QUICK_ITEMS: NavItem[] = [
-  { to: '/trips', label: 'النقلات والبونات', icon: Truck },
-  { to: '/statement', label: 'كشف الحساب', icon: FileSpreadsheet },
-  { to: '/parties', label: 'العملاء والموردين', icon: Users },
-  { to: '/payments', label: 'الدفعات والخصومات', icon: CreditCard },
+  { to: '/truck-statements', label: 'حساب أصحاب العجل', icon: Truck },
+  { to: '/statement', label: 'كشف حساب الشركات', icon: FileSpreadsheet },
+  { to: '/parties', label: 'الجهات والأرصدة', icon: Users },
+  { to: '/payments', label: 'الدفعات والعُهد', icon: CreditCard },
   { to: '/dashboard', label: 'التقارير والإحصائيات', icon: BarChart3 },
-  { to: '/settings', label: 'الإعدادات والبيانات', icon: Settings },
+  { to: '/settings', label: 'الإعدادات', icon: Settings },
 ]
 
 export function Layout({ children }: { children: React.ReactNode }) {
-  const { data } = useStore()
+  const { data, syncing, error, clearError, refreshAll } = useStore()
+  const { profile, signOut } = useAuth()
   const location = useLocation()
   const isHome = location.pathname === '/'
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
-      {/* Top Demo Banner */}
-      <div className="no-print bg-amber-100 border-b border-amber-300 text-amber-900 text-center text-xs sm:text-sm font-semibold py-1.5 px-3">
-        نسخة تجريبية للعرض – البيانات تجريبية وتُحفظ داخل المتصفح فقط
-      </div>
-
-      {/* Clean Sticky Navy Top Bar (No Sidebar) */}
+      {/* Clean Sticky Navy Gradient Top Bar */}
       <header className="no-print sticky top-0 z-30 bg-gradient-to-l from-brand-950 via-brand-900 to-brand-800 text-white shadow-md border-b border-white/10">
-        <div className="max-w-7xl mx-auto px-3 sm:px-5 py-3 flex items-center justify-between gap-3">
+        <div className="max-w-7xl mx-auto px-3 sm:px-5 py-3 flex items-center justify-between gap-2 sm:gap-3">
           {/* Right side: Brand Logo */}
           <Link to="/" className="flex items-center gap-2.5 min-w-0 group">
             <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-white/15 group-hover:bg-white/25 ring-1 ring-white/20 shadow-inner flex items-center justify-center shrink-0 transition-colors">
@@ -51,19 +52,17 @@ export function Layout({ children }: { children: React.ReactNode }) {
               <h1 className="font-extrabold text-sm sm:text-base leading-tight truncate">
                 {data.company.name}
               </h1>
-              <p className="text-[11px] text-blue-200 truncate">{data.company.owner}</p>
+              <p className="text-[11px] text-blue-200 truncate">
+                {profile?.fullName ?? data.company.owner}
+              </p>
             </div>
           </Link>
 
-          {/* Left side: Phones on Home, Quick Icons + الرئيسية on inner pages */}
-          {isHome ? (
-            <div className="hidden sm:block text-xs text-blue-100 tabular-nums shrink-0" dir="ltr">
-              {data.company.phones}
-            </div>
-          ) : (
-            <div className="flex items-center gap-2 shrink-0">
+          {/* Left side: Quick nav + Refresh + Settings + Home + Logout */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {!isHome && (
               <nav
-                className="hidden md:flex items-center gap-1"
+                className="hidden lg:flex items-center gap-1 ml-1"
                 aria-label="تنقل سريع بالأيقونات"
               >
                 {QUICK_ITEMS.map(({ to, label, icon: Icon }) => (
@@ -84,7 +83,31 @@ export function Layout({ children }: { children: React.ReactNode }) {
                   </NavLink>
                 ))}
               </nav>
+            )}
 
+            <button
+              type="button"
+              onClick={() => refreshAll()}
+              disabled={syncing}
+              title="تحديث البيانات من قاعدة البيانات"
+              aria-label="تحديث البيانات"
+              className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-blue-100 hover:text-white transition-colors disabled:opacity-50"
+            >
+              <RefreshCw className={`w-4 h-4 ${syncing ? 'animate-spin' : ''}`} />
+            </button>
+
+            {isHome && (
+              <Link
+                to="/settings"
+                title="الإعدادات"
+                aria-label="الإعدادات"
+                className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-blue-100 hover:text-white transition-colors"
+              >
+                <Settings className="w-4 h-4" />
+              </Link>
+            )}
+
+            {!isHome && (
               <Link
                 to="/"
                 className="inline-flex items-center gap-1.5 bg-white text-brand-900 hover:bg-blue-50 font-bold px-3 py-1.5 rounded-xl text-xs sm:text-sm shadow-sm transition-colors"
@@ -92,10 +115,41 @@ export function Layout({ children }: { children: React.ReactNode }) {
                 <LayoutGrid className="w-4 h-4 shrink-0" />
                 <span>الرئيسية</span>
               </Link>
-            </div>
-          )}
+            )}
+
+            <button
+              type="button"
+              onClick={() => signOut()}
+              title="تسجيل الخروج"
+              aria-label="تسجيل الخروج"
+              className="inline-flex items-center gap-1 p-2 sm:px-3 sm:py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/35 border border-rose-300/25 text-rose-100 hover:text-white text-xs font-bold transition-colors"
+            >
+              <LogOut className="w-4 h-4 shrink-0" />
+              <span className="hidden sm:inline">خروج</span>
+            </button>
+          </div>
         </div>
       </header>
+
+      {/* Error Banner */}
+      {error && (
+        <div className="no-print max-w-7xl w-full mx-auto px-3 sm:px-5 pt-3">
+          <div className="flex items-center justify-between gap-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 px-4 py-2.5 text-sm font-semibold">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <span>{error}</span>
+            </div>
+            <button
+              type="button"
+              onClick={clearError}
+              className="p-1 rounded hover:bg-rose-100"
+              aria-label="إغلاق الرسالة"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Main Content */}
       <main className="flex-1 min-w-0 p-3 sm:p-5 lg:p-6 print-container">
