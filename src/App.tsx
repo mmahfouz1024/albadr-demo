@@ -1,6 +1,7 @@
-import { HashRouter, Route, Routes } from 'react-router-dom'
+import { HashRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { StoreProvider } from './data/store'
 import { Layout } from './components/Layout'
+import { Home } from './pages/Home'
 import { Dashboard } from './pages/Dashboard'
 import { Trips } from './pages/Trips'
 import { Parties } from './pages/Parties'
@@ -14,12 +15,14 @@ export default function App() {
       <HashRouter>
         <Layout>
           <Routes>
-            <Route path="/" element={<Dashboard />} />
+            <Route path="/" element={<Home />} />
+            <Route path="/dashboard" element={<Dashboard />} />
             <Route path="/trips" element={<Trips />} />
             <Route path="/parties" element={<Parties />} />
             <Route path="/statement" element={<Statement />} />
             <Route path="/payments" element={<Payments />} />
             <Route path="/settings" element={<Settings />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </Layout>
       </HashRouter>

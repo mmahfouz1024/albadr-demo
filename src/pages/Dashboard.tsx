@@ -103,7 +103,7 @@ export function Dashboard() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <h2 className="text-xl sm:text-2xl font-extrabold text-brand-900">لوحة التحكم</h2>
+          <h2 className="text-xl sm:text-2xl font-extrabold text-brand-900">التقارير والإحصائيات</h2>
           <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
             ملخص التوريدات والأرباح والأرصدة الحالية
           </p>
