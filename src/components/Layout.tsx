@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   BarChart3,
   Building2,
+  ClipboardList,
   CreditCard,
   FileSpreadsheet,
   LayoutGrid,
@@ -24,11 +25,12 @@ interface NavItem {
 }
 
 const QUICK_ITEMS: NavItem[] = [
-  { to: '/truck-statements', label: 'حساب أصحاب العجل', icon: Truck },
-  { to: '/statement', label: 'كشف حساب الشركات', icon: FileSpreadsheet },
-  { to: '/parties', label: 'الجهات والأرصدة', icon: Users },
-  { to: '/payments', label: 'الدفعات والعُهد', icon: CreditCard },
-  { to: '/dashboard', label: 'التقارير والإحصائيات', icon: BarChart3 },
+  { to: '/truck-statements', label: 'أصحاب العجل', icon: Truck },
+  { to: '/trips', label: 'النقلات', icon: ClipboardList },
+  { to: '/statement', label: 'كشف الحساب', icon: FileSpreadsheet },
+  { to: '/parties', label: 'الجهات', icon: Users },
+  { to: '/payments', label: 'الدفعات', icon: CreditCard },
+  { to: '/dashboard', label: 'التقارير', icon: BarChart3 },
   { to: '/settings', label: 'الإعدادات', icon: Settings },
 ]
 
@@ -42,7 +44,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
       {/* Clean Sticky Navy Gradient Top Bar */}
       <header className="no-print sticky top-0 z-30 bg-gradient-to-l from-brand-950 via-brand-900 to-brand-800 text-white shadow-md border-b border-white/10">
-        <div className="max-w-7xl mx-auto px-3 sm:px-5 py-3 flex items-center justify-between gap-2 sm:gap-3">
+        <div className="max-w-7xl mx-auto px-3 sm:px-5 py-2 flex items-center justify-between gap-2 sm:gap-3">
           {/* Right side: Brand Logo */}
           <Link to="/" className="flex items-center gap-2.5 min-w-0 group">
             <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-white/15 group-hover:bg-white/25 ring-1 ring-white/20 shadow-inner flex items-center justify-center shrink-0 transition-colors">
@@ -72,14 +74,17 @@ export function Layout({ children }: { children: React.ReactNode }) {
                     title={label}
                     aria-label={label}
                     className={({ isActive }) =>
-                      `p-2 rounded-lg transition-colors ${
+                      `flex flex-col items-center justify-center gap-1 px-2.5 py-1.5 rounded-xl transition-colors ${
                         isActive
-                          ? 'bg-white/25 text-white'
+                          ? 'bg-white/20 text-white shadow-inner'
                           : 'text-blue-200 hover:bg-white/10 hover:text-white'
                       }`
                     }
                   >
-                    <Icon className="w-5 h-5" />
+                    <Icon className="w-4 h-4 shrink-0" />
+                    <span className="text-[10px] font-bold leading-tight whitespace-nowrap">
+                      {label}
+                    </span>
                   </NavLink>
                 ))}
               </nav>
