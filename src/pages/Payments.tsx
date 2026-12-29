@@ -226,8 +226,83 @@ export function Payments() {
         </div>
       </div>
 
-      {/* Table */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+      {/* Mobile Stacked Payment Cards (< md) */}
+      <div className="md:hidden space-y-2.5">
+        {filtered.length === 0 ? (
+          <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-sm text-slate-400">
+            لا توجد حركات مطابقة
+          </div>
+        ) : (
+          filtered.map((p) => {
+            const party = partyMap.get(p.partyId)
+            const typeLabel =
+              party?.type === 'truck_owner'
+                ? 'صاحب عجل'
+                : party?.type === 'customer'
+                  ? 'عميل'
+                  : 'مورد'
+            const meta = KIND_META[p.kind]
+            return (
+              <div
+                key={p.id}
+                className="bg-white rounded-2xl border border-slate-200 shadow-sm p-3.5 space-y-2.5"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-sm font-extrabold text-slate-900 leading-snug">
+                      {party?.name ?? '—'}
+                    </div>
+                    <div className="flex items-center gap-1.5 flex-wrap mt-1">
+                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${meta.cls}`}>
+                        {meta.label}
+                      </span>
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-50 text-brand-900">
+                        {typeLabel}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => openEdit(p)}
+                      className="p-1.5 rounded-lg text-slate-500 hover:text-brand-800 bg-slate-50"
+                      title="تعديل"
+                    >
+                      <Pencil className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDeleteTarget(p)}
+                      className="p-1.5 rounded-lg text-slate-500 hover:text-rose-700 bg-slate-50"
+                      title="حذف"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                  <div className="text-xs text-slate-500 tabular-nums">
+                    {formatDate(p.date)} • <strong className="text-slate-700">{p.method}</strong>
+                  </div>
+                  <div className="text-base font-extrabold text-slate-900 tabular-nums">
+                    {formatMoney(p.amount)} <span className="text-xs font-semibold">ج.م</span>
+                  </div>
+                </div>
+
+                {p.notes && (
+                  <div className="text-xs text-slate-600 bg-slate-50 rounded-lg px-2.5 py-1.5">
+                    {p.notes}
+                  </div>
+                )}
+              </div>
+            )
+          })
+        )}
+      </div>
+
+      {/* Desktop Table */}
+      <div className="hidden md:block bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="bg-brand-900 text-white text-xs sm:text-sm">

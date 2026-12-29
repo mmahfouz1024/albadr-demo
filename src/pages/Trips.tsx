@@ -445,8 +445,123 @@ export function Trips() {
         )}
       </div>
 
-      {/* Table */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+      {/* Mobile Stacked Trip Cards (< md) */}
+      <div className="md:hidden space-y-3">
+        {filteredTrips.length > 0 && (
+          <div className="rounded-2xl bg-brand-900 text-white p-3.5 grid grid-cols-3 gap-2 text-center text-xs shadow-sm">
+            <div>
+              <div className="text-blue-200 text-[10px]">الصافي ({filteredTrips.length})</div>
+              <div className="font-extrabold tabular-nums mt-0.5">
+                {formatNumber(totals.net)} م3
+              </div>
+            </div>
+            <div>
+              <div className="text-blue-200 text-[10px]">المبيعات</div>
+              <div className="font-extrabold tabular-nums mt-0.5">
+                {formatMoney(totals.saleTotal)}
+              </div>
+            </div>
+            <div>
+              <div className="text-emerald-200 text-[10px]">الربح</div>
+              <div className="font-extrabold text-emerald-300 tabular-nums mt-0.5">
+                {formatMoney(totals.profit)}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {filteredTrips.length === 0 ? (
+          <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-sm text-slate-400">
+            لا توجد نقلات مطابقة للبحث
+          </div>
+        ) : (
+          filteredTrips.map((t) => {
+            const c = calcTrip(t)
+            const tr = truckMap.get(t.truckId)
+            const plate = tr
+              ? tr.trailerPlate
+                ? `${tr.plate} / ${tr.trailerPlate}`
+                : tr.plate
+              : '—'
+            return (
+              <div
+                key={t.id}
+                className="bg-white rounded-2xl border border-slate-200 shadow-sm p-3.5 space-y-2.5"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-xs font-extrabold bg-blue-50 text-brand-900 px-2 py-0.5 rounded-full">
+                        {materialMap.get(t.materialId) ?? '—'}
+                      </span>
+                      <span className="text-xs font-bold text-slate-700 tabular-nums">
+                        بون {t.voucherNo}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-500 mt-1 tabular-nums">
+                      {formatDate(t.date)} • {t.location}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => openEditModal(t)}
+                      className="p-1.5 rounded-lg text-slate-500 hover:text-brand-800 bg-slate-50"
+                      title="تعديل"
+                    >
+                      <Pencil className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDeleteTarget(t)}
+                      className="p-1.5 rounded-lg text-slate-500 hover:text-rose-700 bg-slate-50"
+                      title="حذف"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 text-xs text-slate-600">
+                  <span className="truncate font-medium">{partyMap.get(t.customerId) ?? '—'}</span>
+                  <span className="tabular-nums shrink-0 font-semibold" dir="ltr">
+                    {plate}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-3 gap-1.5 bg-slate-50 rounded-xl p-2 text-center text-xs">
+                  <div>
+                    <div className="text-[10px] text-slate-400">الصافي</div>
+                    <div className="font-bold text-slate-800 tabular-nums">
+                      {formatNumber(c.net)} م3
+                    </div>
+                    {t.discount > 0 && (
+                      <div className="text-[9px] text-rose-600 tabular-nums">
+                        ({formatNumber(t.cubic)}-{formatNumber(t.discount)})
+                      </div>
+                    )}
+                  </div>
+                  <div>
+                    <div className="text-[10px] text-slate-400">الإجمالي</div>
+                    <div className="font-extrabold text-brand-900 tabular-nums">
+                      {formatMoney(c.saleTotal)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] text-slate-400">الربح</div>
+                    <div className="font-extrabold text-emerald-700 tabular-nums">
+                      {formatMoney(c.profit)}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )
+          })
+        )}
+      </div>
+
+      {/* Desktop Table */}
+      <div className="hidden md:block bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-xs sm:text-sm">
             <thead className="bg-brand-900 text-white">

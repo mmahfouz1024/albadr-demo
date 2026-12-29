@@ -48,6 +48,10 @@
     display: block !important;
   }
 
+  .print-show-table {
+    display: block !important;
+  }
+
   .print-container {
     margin: 0 !important;
     padding: 0 !important;

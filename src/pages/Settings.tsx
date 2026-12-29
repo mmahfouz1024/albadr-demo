@@ -215,7 +215,62 @@ export function Settings() {
             إضافة سيارة
           </button>
         </div>
-        <div className="overflow-x-auto">
+        {/* Mobile Truck Cards (< md) */}
+        <div className="md:hidden divide-y divide-slate-100">
+          {data.trucks.map((tr) => (
+            <div key={tr.id} className="p-3.5 space-y-2">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-sm font-extrabold text-slate-900 tabular-nums" dir="ltr">
+                      {tr.plate}
+                      {tr.trailerPlate ? ` / ${tr.trailerPlate}` : ''}
+                    </span>
+                    <span className="text-[11px] font-bold bg-blue-50 text-brand-900 px-2 py-0.5 rounded-full tabular-nums">
+                      {tr.capacityM3} م3
+                    </span>
+                  </div>
+                  <div className="text-xs text-slate-600 mt-1">
+                    {tr.driverName ? `السائق: ${tr.driverName}` : 'بدون سائق مسجل'}
+                  </div>
+                  {tr.supplierId && (
+                    <div className="text-[11px] text-slate-500 mt-0.5">
+                      {ownerMap.get(tr.supplierId) ?? '—'}
+                    </div>
+                  )}
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTruckForm({
+                        id: tr.id,
+                        plate: tr.plate,
+                        trailerPlate: tr.trailerPlate ?? '',
+                        driverName: tr.driverName ?? '',
+                        capacityM3: String(tr.capacityM3),
+                        supplierId: tr.supplierId ?? '',
+                      })
+                      setTruckModal(true)
+                    }}
+                    className="p-1.5 rounded-lg text-slate-500 hover:text-brand-800 bg-slate-50"
+                  >
+                    <Pencil className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDeleteTruckTarget(tr)}
+                    className="p-1.5 rounded-lg text-slate-500 hover:text-rose-700 bg-slate-50"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="bg-slate-50 text-slate-600 text-xs">
               <tr>
@@ -339,7 +394,36 @@ export function Settings() {
             </p>
           </div>
         </div>
-        <div className="overflow-x-auto">
+        {/* Mobile User Cards (< md) */}
+        <div className="md:hidden divide-y divide-slate-100">
+          {data.profiles.map((u) => (
+            <div key={u.userId} className="p-3.5 space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-extrabold text-brand-900 text-sm tabular-nums" dir="ltr">
+                  {u.username ?? '—'}
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-50 text-brand-900">
+                    {ROLE_LABELS[u.role] ?? u.role}
+                  </span>
+                  <span
+                    className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                      u.isActive ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
+                    }`}
+                  >
+                    {u.isActive ? 'نشط' : 'موقوف'}
+                  </span>
+                </div>
+              </div>
+              <div className="text-sm font-bold text-slate-800">{u.fullName}</div>
+              <div className="text-xs text-slate-500 tabular-nums" dir="ltr">
+                {u.email}
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="bg-slate-50 text-slate-600 text-xs">
               <tr>

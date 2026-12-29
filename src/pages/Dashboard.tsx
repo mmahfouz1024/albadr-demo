@@ -191,6 +191,9 @@ export function Dashboard() {
             </span>
           </div>
 
+          <p className="md:hidden text-[11px] text-slate-400 mb-1">
+            اسحب أفقياً لعرض باقي أيام الشهر ←
+          </p>
           <div className="overflow-x-auto pb-2">
             <div className="flex items-end gap-1.5 min-w-[520px] h-48 pt-6 border-b border-slate-200 px-1">
               {dailyBars.counts.map((item) => {
@@ -299,7 +302,57 @@ export function Dashboard() {
             <ArrowLeft className="w-3.5 h-3.5" />
           </Link>
         </div>
-        <div className="overflow-x-auto">
+        {/* Mobile Stacked Last 10 Trips (< md) */}
+        <div className="md:hidden divide-y divide-slate-100">
+          {last10Trips.map((t) => {
+            const c = calcTrip(t)
+            const tr = truckMap.get(t.truckId)
+            return (
+              <div key={t.id} className="p-3.5 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-bold text-slate-900 truncate">
+                    {partyMap.get(t.customerId) ?? '—'}
+                  </span>
+                  <span className="text-[11px] text-slate-500 tabular-nums shrink-0">
+                    {formatDate(t.date)}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-600">
+                  <span className="font-semibold text-brand-900">
+                    {materialMap.get(t.materialId) ?? '—'}
+                  </span>
+                  <span>• {t.location}</span>
+                  <span className="tabular-nums">• بون {t.voucherNo}</span>
+                  {tr && (
+                    <span className="tabular-nums">
+                      • {tr.trailerPlate ? `${tr.plate}/${tr.trailerPlate}` : tr.plate}
+                    </span>
+                  )}
+                </div>
+                <div className="grid grid-cols-3 gap-1.5 bg-slate-50 rounded-lg p-2 text-center text-xs mt-1">
+                  <div>
+                    <div className="text-[10px] text-slate-400">التكعيب</div>
+                    <div className="font-bold tabular-nums">{formatNumber(c.net)} م3</div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] text-slate-400">الإجمالي</div>
+                    <div className="font-extrabold text-brand-900 tabular-nums">
+                      {formatMoney(c.saleTotal)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] text-slate-400">الربح</div>
+                    <div className="font-extrabold text-emerald-700 tabular-nums">
+                      {formatMoney(c.profit)}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )
+          })}
+        </div>
+
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="bg-slate-50 text-slate-600 text-xs">
               <tr>
