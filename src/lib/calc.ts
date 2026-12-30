@@ -45,13 +45,17 @@ export interface TruckStatementSummary {
   dueTotal: number
   previousBalance: number
   grandTotal: number
+  custodyDeduction: number
   custodyTotal: number
   paymentOnAccount: number
   remaining: number
 }
 
 export function calcTruckStatementSummary(
-  stmt: Pick<TruckStatement, 'rows' | 'custodies' | 'previousBalance' | 'paymentOnAccount'>,
+  stmt: Pick<
+    TruckStatement,
+    'rows' | 'custodies' | 'previousBalance' | 'custodyDeduction' | 'paymentOnAccount'
+  >,
 ): TruckStatementSummary {
   let totalTrips = 0
   let totalDiscount = 0
@@ -70,10 +74,11 @@ export function calcTruckStatementSummary(
     stmt.custodies.reduce((s, c) => s + (Number(c.amount) || 0), 0),
   )
   const previousBalance = round2(Number(stmt.previousBalance) || 0)
+  const custodyDeduction = round2(Number(stmt.custodyDeduction) || 0)
   const paymentOnAccount = round2(Number(stmt.paymentOnAccount) || 0)
   const roundedDue = round2(dueTotal)
   const grandTotal = round2(roundedDue + previousBalance)
-  const remaining = round2(grandTotal - custodyTotal - paymentOnAccount)
+  const remaining = round2(grandTotal - custodyDeduction - paymentOnAccount)
 
   return {
     totalTrips,
@@ -82,6 +87,7 @@ export function calcTruckStatementSummary(
     dueTotal: roundedDue,
     previousBalance,
     grandTotal,
+    custodyDeduction,
     custodyTotal,
     paymentOnAccount,
     remaining,

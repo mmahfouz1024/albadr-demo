@@ -84,6 +84,7 @@ export interface TruckStatement {
   periodFrom: string
   periodTo: string
   previousBalance: number
+  custodyDeduction: number
   paymentOnAccount: number
   status: StatementStatus
   notes?: string

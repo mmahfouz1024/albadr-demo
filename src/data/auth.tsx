@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react'
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import type { User } from '@supabase/supabase-js'
 import { supabase } from '../lib/supabase'
 import type { UserProfile } from '../types'
@@ -42,49 +42,105 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
   const [profile, setProfile] = useState<UserProfile | null>(null)
   const [loading, setLoading] = useState(true)
+  const mountedRef = useRef(true)
+  const syncIdRef = useRef(0)
+  const inFlightRef = useRef<{ id: number; userId: string; promise: Promise<UserProfile | null> } | null>(null)
 
-  const loadProfile = useCallback(async (u: User | null) => {
-    if (!u) {
-      setProfile(null)
-      return
-    }
-    const { data, error } = await supabase
-      .from('profiles')
-      .select('user_id, username, full_name, email, role, is_active')
-      .eq('user_id', u.id)
-      .maybeSingle()
+  const fetchProfile = useCallback(async (u: User | null): Promise<UserProfile | null> => {
+    if (!u) return null
+    try {
+      const { data, error } = await supabase
+        .from('profiles')
+        .select('user_id, username, full_name, email, role, is_active')
+        .eq('user_id', u.id)
+        .maybeSingle()
 
-    if (error || !data) {
-      setProfile(null)
-      return
+      if (error || !data) return null
+      return mapProfile(data)
+    } catch {
+      return null
     }
-    setProfile(mapProfile(data))
   }, [])
 
-  useEffect(() => {
-    let active = true
+  const syncAuth = useCallback(
+    async (nextUser: User | null): Promise<UserProfile | null> => {
+      if (!nextUser) {
+        syncIdRef.current += 1
+        inFlightRef.current = null
+        if (mountedRef.current) {
+          setUser(null)
+          setProfile(null)
+          setLoading(false)
+        }
+        return null
+      }
 
-    supabase.auth.getSession().then(async ({ data: { session } }) => {
-      if (!active) return
-      const currentUser = session?.user ?? null
-      setUser(currentUser)
-      await loadProfile(currentUser)
-      if (active) setLoading(false)
+      if (inFlightRef.current?.userId === nextUser.id) {
+        return inFlightRef.current.promise
+      }
+
+      const id = ++syncIdRef.current
+      const promise = (async (): Promise<UserProfile | null> => {
+        try {
+          const nextProfile = await fetchProfile(nextUser)
+          if (!mountedRef.current || id !== syncIdRef.current) return nextProfile
+          if (nextProfile && !nextProfile.isActive) {
+            await supabase.auth.signOut()
+            if (mountedRef.current) {
+              setUser(null)
+              setProfile(null)
+              setLoading(false)
+            }
+            return nextProfile
+          }
+          setUser(nextUser)
+          if (nextProfile) {
+            setProfile(nextProfile)
+          }
+          setLoading(false)
+          return nextProfile
+        } finally {
+          if (inFlightRef.current?.id === id) {
+            inFlightRef.current = null
+          }
+        }
+      })()
+
+      inFlightRef.current = { id, userId: nextUser.id, promise }
+      return promise
+    },
+    [fetchProfile],
+  )
+
+  useEffect(() => {
+    mountedRef.current = true
+
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      if (mountedRef.current) {
+        void syncAuth(session?.user ?? null)
+      }
     })
 
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
+    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'INITIAL_SESSION') return
       const nextUser = session?.user ?? null
-      setUser(nextUser)
-      loadProfile(nextUser).finally(() => {
-        if (active) setLoading(false)
-      })
+      if (!nextUser) {
+        void syncAuth(null)
+        return
+      }
+      setTimeout(() => {
+        if (mountedRef.current) {
+          void syncAuth(nextUser)
+        }
+      }, 0)
     })
 
     return () => {
-      active = false
+      mountedRef.current = false
+      inFlightRef.current = null
       sub.subscription.unsubscribe()
     }
-  }, [loadProfile])
+  }, [syncAuth])
 
   const signIn = async (username: string, password: string): Promise<{ error: string | null }> => {
     const email = resolveAuthEmail(username)
@@ -98,15 +154,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       return { error: `تعذر تسجيل الدخول: ${error.message}` }
     }
-    setUser(data.user)
-    await loadProfile(data.user)
+    const loadedProfile = await syncAuth(data.user)
+    if (loadedProfile && !loadedProfile.isActive) {
+      return { error: 'هذا الحساب غير مفعّل داخل قائمة المستخدمين المصرح لهم.' }
+    }
     return { error: null }
   }
 
   const signOut = async () => {
     await supabase.auth.signOut()
-    setUser(null)
-    setProfile(null)
+    await syncAuth(null)
   }
 
   return (

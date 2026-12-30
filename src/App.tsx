@@ -1,5 +1,5 @@
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom'
-import { Loader2, LogOut, ShieldAlert } from 'lucide-react'
+import { Loader2 } from 'lucide-react'
 import { AuthProvider, useAuth } from './data/auth'
 import { StoreProvider, useStore } from './data/store'
 import { Layout } from './components/Layout'
@@ -42,7 +42,7 @@ function AppShell() {
 }
 
 function AuthGate() {
-  const { user, profile, loading, signOut } = useAuth()
+  const { user, loading } = useAuth()
 
   if (loading) {
     return (
@@ -55,31 +55,6 @@ function AuthGate() {
 
   if (!user) {
     return <Login />
-  }
-
-  if (!profile || !profile.isActive) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50 p-4" dir="rtl">
-        <div className="max-w-md w-full bg-white rounded-3xl border border-rose-200 shadow-lg p-6 text-center space-y-4">
-          <div className="w-14 h-14 mx-auto rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center">
-            <ShieldAlert className="w-8 h-8" />
-          </div>
-          <h2 className="text-lg font-extrabold text-slate-900">حساب غير مصرح له</h2>
-          <p className="text-sm text-slate-600 leading-relaxed">
-            تم تسجيل الدخول بالبريد <span className="font-bold">{user.email}</span> لكنه غير مفعّل
-            داخل قائمة المستخدمين المصرح لهم.
-          </p>
-          <button
-            type="button"
-            onClick={() => signOut()}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-brand-900 text-white text-sm font-bold hover:bg-brand-800"
-          >
-            <LogOut className="w-4 h-4" />
-            تسجيل الخروج
-          </button>
-        </div>
-      </div>
-    )
   }
 
   return (

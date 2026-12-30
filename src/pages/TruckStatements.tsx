@@ -38,6 +38,7 @@ interface EditorState {
   periodFrom: string
   periodTo: string
   previousBalance: string
+  custodyDeduction: string
   paymentOnAccount: string
   status: StatementStatus
   notes: string
@@ -124,11 +125,22 @@ export function TruckStatements() {
     return round2(partyMap.get(partyId)?.openingBalance ?? 0)
   }
 
+  const suggestPreviousCustody = (partyId: string, excludeId?: string): number => {
+    const previous = data.truckStatements
+      .filter((s) => s.partyId === partyId && s.id !== excludeId)
+      .sort((a, b) => b.issueDate.localeCompare(a.issueDate) || b.statementNo - a.statementNo)
+    if (previous.length > 0) {
+      return calcTruckStatementSummary(previous[0]).custodyTotal
+    }
+    return 0
+  }
+
   const openNewStatement = (presetPartyId?: string) => {
     const targetPartyId = presetPartyId || partyFilter || truckOwners[0]?.id || data.parties[0]?.id || ''
     const today = new Date().toISOString().slice(0, 10)
     const monthStart = `${today.slice(0, 7)}-01`
     const prevBal = targetPartyId ? suggestPreviousBalance(targetPartyId) : 0
+    const prevCustody = targetPartyId ? suggestPreviousCustody(targetPartyId) : 0
     const defaultTruck = data.trucks.find((t) => t.supplierId === targetPartyId)
 
     const initialRow = emptyRow(data.materials[0]?.name ?? '', locations[0] ?? '')
@@ -145,6 +157,7 @@ export function TruckStatements() {
       periodFrom: monthStart,
       periodTo: today,
       previousBalance: String(prevBal),
+      custodyDeduction: String(prevCustody),
       paymentOnAccount: '0',
       status: 'open',
       notes: '',
@@ -164,6 +177,7 @@ export function TruckStatements() {
       periodFrom: stmt.periodFrom,
       periodTo: stmt.periodTo,
       previousBalance: String(stmt.previousBalance),
+      custodyDeduction: String(stmt.custodyDeduction ?? 0),
       paymentOnAccount: String(stmt.paymentOnAccount),
       status: stmt.status,
       notes: stmt.notes ?? '',
@@ -193,7 +207,15 @@ export function TruckStatements() {
   const handlePartySelect = (nextPartyId: string) => {
     if (!editor) return
     const nextPrev = editor.id ? Number(editor.previousBalance) || 0 : suggestPreviousBalance(nextPartyId)
-    setEditor({ ...editor, partyId: nextPartyId, previousBalance: String(nextPrev) })
+    const nextCustody = editor.id
+      ? Number(editor.custodyDeduction) || 0
+      : suggestPreviousCustody(nextPartyId)
+    setEditor({
+      ...editor,
+      partyId: nextPartyId,
+      previousBalance: String(nextPrev),
+      custodyDeduction: String(nextCustody),
+    })
   }
 
   const updateRow = (rowId: string, patch: Partial<EditorState['rows'][number]>) => {
@@ -333,9 +355,16 @@ export function TruckStatements() {
         rows: parsedRows,
         custodies: parsedCustodies,
         previousBalance: Number(editor?.previousBalance) || 0,
+        custodyDeduction: Number(editor?.custodyDeduction) || 0,
         paymentOnAccount: Number(editor?.paymentOnAccount) || 0,
       }),
-    [parsedRows, parsedCustodies, editor?.previousBalance, editor?.paymentOnAccount],
+    [
+      parsedRows,
+      parsedCustodies,
+      editor?.previousBalance,
+      editor?.custodyDeduction,
+      editor?.paymentOnAccount,
+    ],
   )
 
   const handleSave = async () => {
@@ -359,6 +388,7 @@ export function TruckStatements() {
         periodFrom: editor.periodFrom,
         periodTo: editor.periodTo,
         previousBalance: Number(editor.previousBalance) || 0,
+        custodyDeduction: Number(editor.custodyDeduction) || 0,
         paymentOnAccount: Number(editor.paymentOnAccount) || 0,
         status: editor.status,
         notes: editor.notes.trim() || undefined,
@@ -408,9 +438,18 @@ export function TruckStatements() {
     rows.push(['إجمالي المستحق', summary.dueTotal])
     rows.push(['رصيد سابق', summary.previousBalance])
     rows.push(['المجموع', summary.grandTotal])
-    rows.push(['عُهدة', summary.custodyTotal])
+    rows.push(['عُهدة', summary.custodyDeduction])
     rows.push(['دفعة من الحساب', summary.paymentOnAccount])
     rows.push(['المتبقي', summary.remaining])
+    if (parsedCustodies.length > 0) {
+      rows.push([])
+      rows.push(['عُهدة جديدة وتاريخها (للحساب القادم)'])
+      rows.push(['المبلغ', 'التاريخ', 'بيان / طريقة الصرف'])
+      for (const c of parsedCustodies) {
+        rows.push([c.amount, formatDate(c.custodyDate), c.notes ?? ''])
+      }
+      rows.push(['إجمالي العُهدة الجديدة', summary.custodyTotal])
+    }
     exportCsv(`truck-statement-${formatStatementNo(editor.statementNo)}-${pName}.csv`, headers, rows)
   }
 
@@ -427,12 +466,15 @@ export function TruckStatements() {
       `إجمالي المستحق: ${formatMoney(summary.dueTotal)} ج.م`,
       `رصيد سابق: ${formatMoney(summary.previousBalance)} ج.م`,
       `المجموع: ${formatMoney(summary.grandTotal)} ج.م`,
-      `عُهدة: ${formatMoney(summary.custodyTotal)} ج.م`,
+      `عُهدة: ${formatMoney(summary.custodyDeduction)} ج.م`,
       `دفعة من الحساب: ${formatMoney(summary.paymentOnAccount)} ج.م`,
       `*المتبقي: ${formatMoney(summary.remaining)} ج.م*`,
-      `------------------`,
-      `ت: ${data.company.phones}`,
     ]
+    if (summary.custodyTotal > 0) {
+      lines.push(`عُهدة جديدة (للحساب القادم): ${formatMoney(summary.custodyTotal)} ج.م`)
+    }
+    lines.push(`------------------`)
+    lines.push(`ت: ${data.company.phones}`)
     window.open(`https://wa.me/?text=${encodeURIComponent(lines.join('\n'))}`, '_blank', 'noopener,noreferrer')
   }
 
@@ -584,7 +626,7 @@ export function TruckStatements() {
                         <div className="flex justify-between">
                           <span className="text-slate-500">عُهدة + دفعات:</span>
                           <span className="font-bold text-emerald-700 tabular-nums">
-                            {formatMoney(s.custodyTotal + s.paymentOnAccount)}
+                            {formatMoney(s.custodyDeduction + s.paymentOnAccount)}
                           </span>
                         </div>
                         <div className="flex justify-between text-sm pt-1 border-t border-slate-100">
@@ -593,6 +635,14 @@ export function TruckStatements() {
                             {formatMoney(s.remaining)} ج.م
                           </span>
                         </div>
+                        {s.custodyTotal > 0 && (
+                          <div className="flex justify-between pt-1 border-t border-dashed border-amber-200 text-amber-800">
+                            <span>عُهدة جديدة (للحساب القادم):</span>
+                            <span className="font-bold tabular-nums">
+                              {formatMoney(s.custodyTotal)} ج.م
+                            </span>
+                          </div>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -1410,12 +1460,100 @@ export function TruckStatements() {
           </div>
         )}
 
-        {/* Bottom Settlement Area (exact 2-column layout from the blue Al-Badr pad) */}
-        <div className="mt-5 grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
-          {/* Right side: New Custody Mini-Table */}
+        {/* Bottom Settlement Area: Settlement Summary FIRST, New Custody AFTER Remaining */}
+        <div className="mt-5 space-y-4">
+          {/* First: Settlement Summary Box (immediately after trips table) */}
           <div className="print-summary-box border-2 border-blue-900 rounded-xl overflow-hidden">
-            <div className="bg-blue-50 border-b border-blue-800 px-3 py-2 flex items-center justify-between">
-              <span className="text-sm font-extrabold text-blue-950">عُهدة جديدة وتاريخها</span>
+            <div className="bg-blue-900 text-white px-4 py-2 text-sm font-extrabold">
+              تصفية الحساب
+            </div>
+            <table className="w-full text-sm border-collapse">
+              <tbody>
+                <tr className="border-b border-blue-200">
+                  <td className="py-2 px-4 font-bold text-slate-800">إجمالي المستحق</td>
+                  <td className="py-2 px-4 text-left font-extrabold tabular-nums">
+                    {formatMoney(summary.dueTotal)}
+                  </td>
+                </tr>
+                <tr className="border-b border-blue-200">
+                  <td className="py-2 px-4 font-bold text-slate-800">رصيد سابق</td>
+                  <td className="py-2 px-4 text-left">
+                    {mode === 'edit' ? (
+                      <input
+                        type="number"
+                        step="0.01"
+                        value={editor.previousBalance}
+                        onChange={(e) => setEditor({ ...editor, previousBalance: e.target.value })}
+                        className="w-28 sm:w-36 border border-slate-300 rounded-lg px-2 py-1 text-left text-sm font-bold tabular-nums"
+                      />
+                    ) : (
+                      <span className="font-bold tabular-nums">
+                        {formatMoney(summary.previousBalance)}
+                      </span>
+                    )}
+                  </td>
+                </tr>
+                <tr className="border-b border-blue-300 bg-blue-50/70">
+                  <td className="py-2 px-4 font-extrabold text-blue-950">المجموع</td>
+                  <td className="py-2 px-4 text-left font-extrabold tabular-nums text-blue-950">
+                    {formatMoney(summary.grandTotal)}
+                  </td>
+                </tr>
+                <tr className="border-b border-blue-200">
+                  <td className="py-2 px-4 font-bold text-slate-800">عُهدة</td>
+                  <td className="py-2 px-4 text-left">
+                    {mode === 'edit' ? (
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        value={editor.custodyDeduction}
+                        onChange={(e) => setEditor({ ...editor, custodyDeduction: e.target.value })}
+                        className="w-28 sm:w-36 border border-slate-300 rounded-lg px-2 py-1 text-left text-sm font-bold tabular-nums text-amber-800"
+                      />
+                    ) : (
+                      <span className="font-bold tabular-nums text-amber-800">
+                        {formatMoney(summary.custodyDeduction)}
+                      </span>
+                    )}
+                  </td>
+                </tr>
+                <tr className="border-b border-blue-200">
+                  <td className="py-2 px-4 font-bold text-slate-800">دفعة من الحساب</td>
+                  <td className="py-2 px-4 text-left">
+                    {mode === 'edit' ? (
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        value={editor.paymentOnAccount}
+                        onChange={(e) => setEditor({ ...editor, paymentOnAccount: e.target.value })}
+                        className="w-28 sm:w-36 border border-slate-300 rounded-lg px-2 py-1 text-left text-sm font-bold tabular-nums"
+                      />
+                    ) : (
+                      <span className="font-bold tabular-nums text-emerald-700">
+                        {formatMoney(summary.paymentOnAccount)}
+                      </span>
+                    )}
+                  </td>
+                </tr>
+                <tr className="bg-blue-100 border-t-2 border-blue-900">
+                  <td className="py-2.5 px-4 text-base font-extrabold text-blue-950">المتبقي</td>
+                  <td className="py-2.5 px-4 text-left text-lg font-extrabold tabular-nums text-blue-950">
+                    {formatMoney(summary.remaining)}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          {/* Second: New Custody Mini-Table (AFTER Remaining — carried over to next statement) */}
+          <div className="print-summary-box border-2 border-blue-900 rounded-xl overflow-hidden">
+            <div className="bg-blue-50 border-b border-blue-800 px-3 py-2 flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-baseline gap-1.5">
+                <span className="text-sm font-extrabold text-blue-950">عُهدة جديدة وتاريخها</span>
+                <span className="text-[11px] font-bold text-slate-600">(تُرحَّل للحساب القادم)</span>
+              </div>
               {mode === 'edit' && (
                 <button
                   type="button"
@@ -1433,7 +1571,7 @@ export function TruckStatements() {
                       ],
                     })
                   }
-                  className="no-print inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-brand-900 text-white text-xs font-bold"
+                  className="no-print inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-brand-900 text-white text-xs font-bold shrink-0"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   إضافة عُهدة
@@ -1518,7 +1656,7 @@ export function TruckStatements() {
                               ),
                             })
                           }
-                          placeholder="ملاحظات (سولار، طريق...)"
+                          placeholder="تحويل، شيك، إنستا باي، سولار..."
                           className="w-full border border-slate-300 rounded px-2 py-1 text-xs bg-white"
                         />
                       </>
@@ -1539,208 +1677,136 @@ export function TruckStatements() {
                 ))
               )}
               <div className="flex items-center justify-between bg-blue-50 border border-blue-200 rounded-lg px-3 py-2 text-xs font-extrabold text-blue-950">
-                <span>المجموع</span>
+                <span>إجمالي العُهدة الجديدة (للحساب القادم)</span>
                 <span className="tabular-nums">{formatMoney(summary.custodyTotal)} ج.م</span>
               </div>
             </div>
 
             <div className="hidden md:block print-show-table">
-            <table className="w-full text-xs sm:text-sm border-collapse print-table">
-              <thead className="bg-slate-50 text-blue-950">
-                <tr>
-                  <th className="py-1.5 px-2 border border-blue-800 font-bold text-center">
-                    عُهدة جديدة (ج.م)
-                  </th>
-                  <th className="py-1.5 px-2 border border-blue-800 font-bold text-center">
-                    التاريخ
-                  </th>
-                  <th className="py-1.5 px-2 border border-blue-800 font-bold text-right">
-                    ملاحظات
-                  </th>
-                  {mode === 'edit' && (
-                    <th className="no-print py-1.5 px-1 border border-blue-800 w-8" />
-                  )}
-                </tr>
-              </thead>
-              <tbody>
-                {editor.custodies.length === 0 ? (
+              <table className="w-full text-xs sm:text-sm border-collapse print-table">
+                <thead className="bg-slate-50 text-blue-950">
                   <tr>
-                    <td
-                      colSpan={mode === 'edit' ? 4 : 3}
-                      className="py-4 text-center text-slate-400 border border-blue-800"
-                    >
-                      لا توجد عُهد مضافة
+                    <th className="py-1.5 px-2 border border-blue-800 font-bold text-center">
+                      عُهدة جديدة (ج.م)
+                    </th>
+                    <th className="py-1.5 px-2 border border-blue-800 font-bold text-center">
+                      التاريخ
+                    </th>
+                    <th className="py-1.5 px-2 border border-blue-800 font-bold text-right">
+                      بيان / طريقة الصرف
+                    </th>
+                    {mode === 'edit' && (
+                      <th className="no-print py-1.5 px-1 border border-blue-800 w-8" />
+                    )}
+                  </tr>
+                </thead>
+                <tbody>
+                  {editor.custodies.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={mode === 'edit' ? 4 : 3}
+                        className="py-4 text-center text-slate-400 border border-blue-800"
+                      >
+                        لا توجد عُهد مضافة
+                      </td>
+                    </tr>
+                  ) : (
+                    editor.custodies.map((c) => (
+                      <tr key={c.id}>
+                        <td className="p-1.5 border border-blue-800 text-center">
+                          {mode === 'edit' ? (
+                            <input
+                              type="number"
+                              step="0.01"
+                              min="0"
+                              value={c.amount}
+                              onChange={(e) =>
+                                setEditor({
+                                  ...editor,
+                                  custodies: editor.custodies.map((x) =>
+                                    x.id === c.id ? { ...x, amount: e.target.value } : x,
+                                  ),
+                                })
+                              }
+                              className="w-full border border-slate-300 rounded px-2 py-1 text-xs text-center tabular-nums font-bold"
+                            />
+                          ) : (
+                            <span className="tabular-nums font-bold">
+                              {formatMoney(Number(c.amount) || 0)}
+                            </span>
+                          )}
+                        </td>
+                        <td className="p-1.5 border border-blue-800 text-center">
+                          {mode === 'edit' ? (
+                            <input
+                              type="date"
+                              value={c.custodyDate}
+                              onChange={(e) =>
+                                setEditor({
+                                  ...editor,
+                                  custodies: editor.custodies.map((x) =>
+                                    x.id === c.id ? { ...x, custodyDate: e.target.value } : x,
+                                  ),
+                                })
+                              }
+                              className="w-full border border-slate-300 rounded px-1.5 py-1 text-xs"
+                            />
+                          ) : (
+                            <span className="tabular-nums">{formatDate(c.custodyDate)}</span>
+                          )}
+                        </td>
+                        <td className="p-1.5 border border-blue-800">
+                          {mode === 'edit' ? (
+                            <input
+                              type="text"
+                              value={c.notes}
+                              onChange={(e) =>
+                                setEditor({
+                                  ...editor,
+                                  custodies: editor.custodies.map((x) =>
+                                    x.id === c.id ? { ...x, notes: e.target.value } : x,
+                                  ),
+                                })
+                              }
+                              placeholder="تحويل، شيك، إنستا باي، سولار..."
+                              className="w-full border border-slate-300 rounded px-1.5 py-1 text-xs"
+                            />
+                          ) : (
+                            <span>{c.notes || '—'}</span>
+                          )}
+                        </td>
+                        {mode === 'edit' && (
+                          <td className="no-print p-1 border border-blue-800 text-center">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setEditor({
+                                  ...editor,
+                                  custodies: editor.custodies.filter((x) => x.id !== c.id),
+                                })
+                              }
+                              className="p-1 text-slate-400 hover:text-rose-700"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </td>
+                        )}
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+                <tfoot>
+                  <tr className="bg-blue-50 font-extrabold text-blue-950">
+                    <td className="py-2 px-2 border border-blue-800 text-center tabular-nums">
+                      {formatMoney(summary.custodyTotal)}
+                    </td>
+                    <td colSpan={mode === 'edit' ? 3 : 2} className="py-2 px-3 border border-blue-800">
+                      إجمالي العُهدة الجديدة (للحساب القادم)
                     </td>
                   </tr>
-                ) : (
-                  editor.custodies.map((c) => (
-                    <tr key={c.id}>
-                      <td className="p-1.5 border border-blue-800 text-center">
-                        {mode === 'edit' ? (
-                          <input
-                            type="number"
-                            step="0.01"
-                            min="0"
-                            value={c.amount}
-                            onChange={(e) =>
-                              setEditor({
-                                ...editor,
-                                custodies: editor.custodies.map((x) =>
-                                  x.id === c.id ? { ...x, amount: e.target.value } : x,
-                                ),
-                              })
-                            }
-                            className="w-full border border-slate-300 rounded px-2 py-1 text-xs text-center tabular-nums font-bold"
-                          />
-                        ) : (
-                          <span className="tabular-nums font-bold">
-                            {formatMoney(Number(c.amount) || 0)}
-                          </span>
-                        )}
-                      </td>
-                      <td className="p-1.5 border border-blue-800 text-center">
-                        {mode === 'edit' ? (
-                          <input
-                            type="date"
-                            value={c.custodyDate}
-                            onChange={(e) =>
-                              setEditor({
-                                ...editor,
-                                custodies: editor.custodies.map((x) =>
-                                  x.id === c.id ? { ...x, custodyDate: e.target.value } : x,
-                                ),
-                              })
-                            }
-                            className="w-full border border-slate-300 rounded px-1.5 py-1 text-xs"
-                          />
-                        ) : (
-                          <span className="tabular-nums">{formatDate(c.custodyDate)}</span>
-                        )}
-                      </td>
-                      <td className="p-1.5 border border-blue-800">
-                        {mode === 'edit' ? (
-                          <input
-                            type="text"
-                            value={c.notes}
-                            onChange={(e) =>
-                              setEditor({
-                                ...editor,
-                                custodies: editor.custodies.map((x) =>
-                                  x.id === c.id ? { ...x, notes: e.target.value } : x,
-                                ),
-                              })
-                            }
-                            placeholder="سولار، طريق..."
-                            className="w-full border border-slate-300 rounded px-1.5 py-1 text-xs"
-                          />
-                        ) : (
-                          <span>{c.notes || '—'}</span>
-                        )}
-                      </td>
-                      {mode === 'edit' && (
-                        <td className="no-print p-1 border border-blue-800 text-center">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setEditor({
-                                ...editor,
-                                custodies: editor.custodies.filter((x) => x.id !== c.id),
-                              })
-                            }
-                            className="p-1 text-slate-400 hover:text-rose-700"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </td>
-                      )}
-                    </tr>
-                  ))
-                )}
-              </tbody>
-              <tfoot>
-                <tr className="bg-blue-50 font-extrabold text-blue-950">
-                  <td className="py-2 px-2 border border-blue-800 text-center tabular-nums">
-                    {formatMoney(summary.custodyTotal)}
-                  </td>
-                  <td colSpan={mode === 'edit' ? 3 : 2} className="py-2 px-3 border border-blue-800">
-                    المجموع
-                  </td>
-                </tr>
-              </tfoot>
-            </table>
+                </tfoot>
+              </table>
             </div>
-          </div>
-
-          {/* Left side: Settlement Summary Box */}
-          <div className="print-summary-box border-2 border-blue-900 rounded-xl overflow-hidden">
-            <div className="bg-blue-900 text-white px-4 py-2 text-sm font-extrabold">
-              تصفية الحساب
-            </div>
-            <table className="w-full text-sm border-collapse">
-              <tbody>
-                <tr className="border-b border-blue-200">
-                  <td className="py-2 px-4 font-bold text-slate-800">إجمالي المستحق</td>
-                  <td className="py-2 px-4 text-left font-extrabold tabular-nums">
-                    {formatMoney(summary.dueTotal)}
-                  </td>
-                </tr>
-                <tr className="border-b border-blue-200">
-                  <td className="py-2 px-4 font-bold text-slate-800">رصيد سابق</td>
-                  <td className="py-2 px-4 text-left">
-                    {mode === 'edit' ? (
-                      <input
-                        type="number"
-                        step="0.01"
-                        value={editor.previousBalance}
-                        onChange={(e) => setEditor({ ...editor, previousBalance: e.target.value })}
-                        className="w-28 sm:w-36 border border-slate-300 rounded-lg px-2 py-1 text-left text-sm font-bold tabular-nums"
-                      />
-                    ) : (
-                      <span className="font-bold tabular-nums">
-                        {formatMoney(summary.previousBalance)}
-                      </span>
-                    )}
-                  </td>
-                </tr>
-                <tr className="border-b border-blue-300 bg-blue-50/70">
-                  <td className="py-2 px-4 font-extrabold text-blue-950">المجموع</td>
-                  <td className="py-2 px-4 text-left font-extrabold tabular-nums text-blue-950">
-                    {formatMoney(summary.grandTotal)}
-                  </td>
-                </tr>
-                <tr className="border-b border-blue-200">
-                  <td className="py-2 px-4 font-bold text-slate-800">عُهدة</td>
-                  <td className="py-2 px-4 text-left font-bold tabular-nums text-amber-800">
-                    {formatMoney(summary.custodyTotal)}
-                  </td>
-                </tr>
-                <tr className="border-b border-blue-200">
-                  <td className="py-2 px-4 font-bold text-slate-800">دفعة من الحساب</td>
-                  <td className="py-2 px-4 text-left">
-                    {mode === 'edit' ? (
-                      <input
-                        type="number"
-                        step="0.01"
-                        min="0"
-                        value={editor.paymentOnAccount}
-                        onChange={(e) => setEditor({ ...editor, paymentOnAccount: e.target.value })}
-                        className="w-28 sm:w-36 border border-slate-300 rounded-lg px-2 py-1 text-left text-sm font-bold tabular-nums"
-                      />
-                    ) : (
-                      <span className="font-bold tabular-nums text-emerald-700">
-                        {formatMoney(summary.paymentOnAccount)}
-                      </span>
-                    )}
-                  </td>
-                </tr>
-                <tr className="bg-blue-100 border-t-2 border-blue-900">
-                  <td className="py-2.5 px-4 text-base font-extrabold text-blue-950">المتبقي</td>
-                  <td className="py-2.5 px-4 text-left text-lg font-extrabold tabular-nums text-blue-950">
-                    {formatMoney(summary.remaining)}
-                  </td>
-                </tr>
-              </tbody>
-            </table>
           </div>
         </div>
 

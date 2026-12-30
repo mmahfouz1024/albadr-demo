@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
+import { round2 } from '../lib/calc'
 import type {
   AppData,
   Company,
@@ -31,6 +32,47 @@ const EMPTY_DATA: AppData = {
 
 function isDbId(id: string | undefined): boolean {
   return Boolean(id && /^\d+$/.test(id))
+}
+
+const CUSTODY_META_RE = /\n?\[\[custody:(\d+(?:\.\d+)?)\]\]$/
+
+function parseStatementNotesAndCustody(
+  rawNotes: string | null | undefined,
+  dbCustodyDeduction: unknown,
+): { notes?: string; custodyDeduction: number } {
+  const source = rawNotes ?? ''
+  const match = source.match(CUSTODY_META_RE)
+  const cleanNotes = source.replace(CUSTODY_META_RE, '').trim()
+  const hasDbValue = dbCustodyDeduction !== undefined && dbCustodyDeduction !== null
+  const custodyDeduction = hasDbValue
+    ? round2(Number(dbCustodyDeduction) || 0)
+    : match
+      ? round2(Number(match[1]) || 0)
+      : 0
+  return {
+    notes: cleanNotes || undefined,
+    custodyDeduction,
+  }
+}
+
+function encodeNotesWithCustodyFallback(
+  notes: string | undefined,
+  custodyDeduction: number,
+): string | null {
+  const clean = (notes ?? '').replace(CUSTODY_META_RE, '').trim()
+  const rounded = round2(Number(custodyDeduction) || 0)
+  if (rounded <= 0) return clean || null
+  const marker = `[[custody:${rounded}]]`
+  return clean ? `${clean}\n${marker}` : marker
+}
+
+function isMissingCustodyColumnError(err: { code?: string; message?: string } | null): boolean {
+  if (!err) return false
+  return (
+    err.code === 'PGRST204' ||
+    err.code === '42703' ||
+    Boolean(err.message && err.message.includes('custody_deduction'))
+  )
 }
 
 function translateDbError(err: { code?: string; message: string }): string {
@@ -228,6 +270,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             notes: c.notes ?? undefined,
           }))
 
+        const parsedMeta = parseStatementNotesAndCustody(
+          r.notes,
+          (r as Record<string, unknown>).custody_deduction,
+        )
+
         return {
           id: String(r.id),
           statementNo: Number(r.statement_no) || 0,
@@ -236,9 +283,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           periodFrom: r.period_from,
           periodTo: r.period_to,
           previousBalance: Number(r.previous_balance) || 0,
+          custodyDeduction: parsedMeta.custodyDeduction,
           paymentOnAccount: Number(r.payment_on_account) || 0,
           status: r.status as TruckStatement['status'],
-          notes: r.notes ?? undefined,
+          notes: parsedMeta.notes,
           rows,
           custodies,
         }
@@ -548,7 +596,20 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     stmt: Omit<TruckStatement, 'id' | 'statementNo'> & { id?: string; statementNo?: number },
   ): Promise<TruckStatement> => {
     setError(null)
+    const cleanNotes = (stmt.notes ?? '').replace(CUSTODY_META_RE, '').trim() || null
+    const custodyDeduction = round2(Number(stmt.custodyDeduction) || 0)
     const headerPayload = {
+      party_id: Number(stmt.partyId),
+      issue_date: stmt.issueDate,
+      period_from: stmt.periodFrom,
+      period_to: stmt.periodTo,
+      previous_balance: stmt.previousBalance,
+      custody_deduction: custodyDeduction,
+      payment_on_account: stmt.paymentOnAccount,
+      status: stmt.status,
+      notes: cleanNotes,
+    }
+    const fallbackHeaderPayload = {
       party_id: Number(stmt.partyId),
       issue_date: stmt.issueDate,
       period_from: stmt.periodFrom,
@@ -556,19 +617,29 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       previous_balance: stmt.previousBalance,
       payment_on_account: stmt.paymentOnAccount,
       status: stmt.status,
-      notes: stmt.notes ?? null,
+      notes: encodeNotesWithCustodyFallback(stmt.notes, custodyDeduction),
     }
 
     let statementRow: { id: number; statement_no: number }
     if (isDbId(stmt.id)) {
-      const { data: updated, error: err } = await supabase
+      let { data: updated, error: err } = await supabase
         .from('truck_statements')
         .update(headerPayload)
         .eq('id', Number(stmt.id))
         .select('id, statement_no')
         .single()
-      if (err) {
-        const msg = translateDbError(err)
+      if (isMissingCustodyColumnError(err)) {
+        const retry = await supabase
+          .from('truck_statements')
+          .update(fallbackHeaderPayload)
+          .eq('id', Number(stmt.id))
+          .select('id, statement_no')
+          .single()
+        updated = retry.data
+        err = retry.error
+      }
+      if (err || !updated) {
+        const msg = translateDbError(err ?? { message: 'تعذر تحديث الكشف.' })
         setError(msg)
         throw new Error(msg)
       }
@@ -584,13 +655,22 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         throw new Error(msg)
       }
     } else {
-      const { data: inserted, error: err } = await supabase
+      let { data: inserted, error: err } = await supabase
         .from('truck_statements')
         .insert(headerPayload)
         .select('id, statement_no')
         .single()
-      if (err) {
-        const msg = translateDbError(err)
+      if (isMissingCustodyColumnError(err)) {
+        const retry = await supabase
+          .from('truck_statements')
+          .insert(fallbackHeaderPayload)
+          .select('id, statement_no')
+          .single()
+        inserted = retry.data
+        err = retry.error
+      }
+      if (err || !inserted) {
+        const msg = translateDbError(err ?? { message: 'تعذر حفظ الكشف.' })
         setError(msg)
         throw new Error(msg)
       }
@@ -669,9 +749,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       periodFrom: stmt.periodFrom,
       periodTo: stmt.periodTo,
       previousBalance: stmt.previousBalance,
+      custodyDeduction,
       paymentOnAccount: stmt.paymentOnAccount,
       status: stmt.status,
-      notes: stmt.notes,
+      notes: cleanNotes ?? undefined,
       rows: savedRows.sort((a, b) => a.sortOrder - b.sortOrder),
       custodies: savedCustodies.sort((a, b) => a.custodyDate.localeCompare(b.custodyDate)),
     }
