@@ -43,7 +43,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
       {/* Clean Sticky Navy Gradient Top Bar */}
-      <header className="no-print sticky top-0 z-30 bg-gradient-to-l from-brand-950 via-brand-900 to-brand-800 text-white shadow-md border-b border-white/10">
+      <header className="no-print sticky top-0 z-30 bg-gradient-to-l from-brand-950 via-brand-900 to-brand-800 text-white shadow-md border-b border-white/10 overflow-hidden">
         <div className="max-w-7xl mx-auto px-3 sm:px-5 py-2 flex items-center justify-between gap-2 sm:gap-3">
           {/* Right side: Brand Logo */}
           <Link to="/" className="flex items-center gap-2.5 min-w-0 group">
@@ -134,6 +134,11 @@ export function Layout({ children }: { children: React.ReactNode }) {
             </button>
           </div>
         </div>
+        {syncing && (
+          <div className="absolute inset-x-0 bottom-0 h-[2.5px] bg-white/10 overflow-hidden">
+            <div className="w-1/3 h-full bg-gradient-to-l from-sky-300 via-white to-blue-300 animate-albadr-bar" />
+          </div>
+        )}
       </header>
 
       {/* Error Banner */}
@@ -158,7 +163,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
       {/* Main Content */}
       <main className="flex-1 min-w-0 p-3 sm:p-5 lg:p-6 print-container">
-        <div className="max-w-7xl mx-auto">{children}</div>
+        <div key={location.pathname} className="max-w-7xl mx-auto animate-page-enter">
+          {children}
+        </div>
       </main>
     </div>
   )
