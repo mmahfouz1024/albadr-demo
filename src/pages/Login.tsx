@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { Lock, LogIn, ShieldCheck, User } from 'lucide-react'
+import { Lock, LogIn, User } from 'lucide-react'
 import { AlBadrLogo } from '../components/AlBadrLogo'
 import { useAuth } from '../data/auth'
 
@@ -96,11 +96,6 @@ export function Login() {
             <LogIn className="w-4 h-4" />
             <span>{submitting ? 'جاري تسجيل الدخول...' : 'تسجيل الدخول'}</span>
           </button>
-
-          <div className="pt-2 flex items-center justify-center gap-1.5 text-[11px] text-slate-400">
-            <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-            <span>اتصال محمي بقاعدة بيانات Supabase PostgreSQL</span>
-          </div>
         </form>
       </div>
     </div>
