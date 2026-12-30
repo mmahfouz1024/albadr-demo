@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
-import { Building2, Lock, LogIn, ShieldCheck, User } from 'lucide-react'
+import { Lock, LogIn, ShieldCheck, User } from 'lucide-react'
+import { AlBadrLogo } from '../components/AlBadrLogo'
 import { useAuth } from '../data/auth'
 
 export function Login() {
@@ -36,8 +37,8 @@ export function Login() {
       <div className="relative z-10 w-full max-w-md bg-white rounded-3xl shadow-2xl border border-white/20 overflow-hidden">
         {/* Card Header */}
         <div className="bg-gradient-to-l from-brand-950 via-brand-900 to-brand-800 text-white px-6 py-7 text-center">
-          <div className="w-16 h-16 mx-auto rounded-2xl bg-white/15 ring-1 ring-white/25 shadow-inner flex items-center justify-center mb-3.5">
-            <Building2 className="w-9 h-9" />
+          <div className="h-16 px-3.5 mx-auto rounded-2xl bg-white/10 ring-1 ring-white/25 shadow-inner flex items-center justify-center mb-3.5 w-fit">
+            <AlBadrLogo variant="light" className="w-12 h-9" />
           </div>
           <h1 className="text-xl font-extrabold">شركة البدر للتوريدات</h1>
           <p className="text-xs text-blue-100/90 mt-1">

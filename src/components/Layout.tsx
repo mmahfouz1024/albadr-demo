@@ -3,7 +3,6 @@ import { Link, NavLink, useLocation } from 'react-router-dom'
 import {
   AlertTriangle,
   BarChart3,
-  Building2,
   ClipboardList,
   CreditCard,
   FileSpreadsheet,
@@ -15,6 +14,7 @@ import {
   Users,
   X,
 } from 'lucide-react'
+import { AlBadrLogo } from './AlBadrLogo'
 import { useAuth } from '../data/auth'
 import { useStore } from '../data/store'
 
@@ -47,8 +47,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
         <div className="max-w-7xl mx-auto px-3 sm:px-5 py-2 flex items-center justify-between gap-2 sm:gap-3">
           {/* Right side: Brand Logo */}
           <Link to="/" className="flex items-center gap-2.5 min-w-0 group">
-            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-white/15 group-hover:bg-white/25 ring-1 ring-white/20 shadow-inner flex items-center justify-center shrink-0 transition-colors">
-              <Building2 className="w-5 h-5" />
+            <div className="w-10 h-9 sm:w-11 sm:h-10 rounded-xl bg-white/10 group-hover:bg-white/20 ring-1 ring-white/25 shadow-inner flex items-center justify-center shrink-0 transition-colors">
+              <AlBadrLogo variant="light" className="w-7 h-5 sm:w-8 sm:h-6" />
             </div>
             <div className="min-w-0">
               <h1 className="font-extrabold text-sm sm:text-base leading-tight truncate">

@@ -1,5 +1,6 @@
 import type { Company, Party } from '../types'
 import { formatDate } from '../lib/format'
+import { AlBadrLogo } from './AlBadrLogo'
 
 interface PrintHeaderProps {
   company: Company
@@ -14,11 +15,14 @@ export function PrintHeader({ company, party, from, to, layoutLabel }: PrintHead
   return (
     <div className="print-only mb-4 pb-3 border-b-2 border-black text-black">
       <div className="flex items-start justify-between gap-4">
-        <div className="text-right leading-snug">
-          <div className="text-base font-extrabold">{company.name}</div>
-          <div className="text-xs font-semibold">{company.owner}</div>
-          <div className="text-[11px] tabular-nums" dir="ltr">
-            {company.phones}
+        <div className="flex items-center gap-2.5 text-right leading-snug">
+          <AlBadrLogo variant="brand" className="w-12 h-9 shrink-0" />
+          <div>
+            <div className="text-base font-extrabold">{company.name}</div>
+            <div className="text-xs font-semibold">{company.owner}</div>
+            <div className="text-[11px] tabular-nums" dir="ltr">
+              {company.phones}
+            </div>
           </div>
         </div>
 

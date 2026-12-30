@@ -29,6 +29,7 @@ import {
 import { exportCsv } from '../lib/exportCsv'
 import { formatDate, formatMoney, formatNumber, makeId } from '../lib/format'
 import { ConfirmDialog } from '../components/ConfirmDialog'
+import { AlBadrLogo } from '../components/AlBadrLogo'
 
 interface EditorState {
   id?: string
@@ -899,20 +900,23 @@ export function TruckStatements() {
               </div>
             </div>
 
-            <div className="text-right sm:text-left text-xs font-bold text-blue-950 space-y-1">
-              <div>
-                تحريراً في: <span className="tabular-nums">{formatDate(editor.issueDate)}</span>
+            <div className="flex items-start justify-between sm:justify-end gap-3">
+              <div className="text-right sm:text-left text-xs font-bold text-blue-950 space-y-1">
+                <div>
+                  تحريراً في: <span className="tabular-nums">{formatDate(editor.issueDate)}</span>
+                </div>
+                <div>
+                  الفترة من: <span className="tabular-nums">{formatDate(editor.periodFrom)}</span> إلى:{' '}
+                  <span className="tabular-nums">{formatDate(editor.periodTo)}</span>
+                </div>
+                <div>
+                  اسم العميل:{' '}
+                  <span className="font-extrabold underline decoration-blue-300 underline-offset-4">
+                    {selectedParty?.name ?? '—'}
+                  </span>
+                </div>
               </div>
-              <div>
-                الفترة من: <span className="tabular-nums">{formatDate(editor.periodFrom)}</span> إلى:{' '}
-                <span className="tabular-nums">{formatDate(editor.periodTo)}</span>
-              </div>
-              <div>
-                اسم العميل:{' '}
-                <span className="font-extrabold underline decoration-blue-300 underline-offset-4">
-                  {selectedParty?.name ?? '—'}
-                </span>
-              </div>
+              <AlBadrLogo variant="brand" className="w-16 h-12 shrink-0" />
             </div>
           </div>
         </div>
