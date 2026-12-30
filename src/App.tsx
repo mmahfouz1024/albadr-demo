@@ -12,6 +12,7 @@ import { Parties } from './pages/Parties'
 import { Statement } from './pages/Statement'
 import { Payments } from './pages/Payments'
 import { Settings } from './pages/Settings'
+import { Database } from './pages/Database'
 
 function AppShell() {
   const { loading } = useStore()
@@ -30,6 +31,7 @@ function AppShell() {
         <Route path="/statement" element={<Statement />} />
         <Route path="/payments" element={<Payments />} />
         <Route path="/settings" element={<Settings />} />
+        <Route path="/database" element={<Database />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </Layout>

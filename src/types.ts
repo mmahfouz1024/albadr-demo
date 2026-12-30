@@ -138,3 +138,26 @@ export interface AppData {
   truckStatements: TruckStatement[]
   profiles: UserProfile[]
 }
+
+export interface DbTableStat {
+  name: string
+  rowCount: number
+  sizeBytes: number
+}
+
+export interface DbStats {
+  serverVersion: string
+  databaseSizeBytes: number
+  checkedAt: string
+  tables: DbTableStat[]
+}
+
+export interface DbBackupPayload {
+  schemaVersion: number
+  app: string
+  exportedAt: string
+  counts: Record<string, number>
+  tables: Record<string, unknown[]>
+}
+
+export type DbCleanupScope = 'trips' | 'payments' | 'truck_statements' | 'transactions'

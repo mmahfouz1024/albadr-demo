@@ -5,6 +5,7 @@ import {
   BarChart3,
   ClipboardList,
   CreditCard,
+  Database,
   FileSpreadsheet,
   LayoutGrid,
   LogOut,
@@ -22,6 +23,7 @@ interface NavItem {
   to: string
   label: string
   icon: React.ComponentType<{ className?: string }>
+  adminOnly?: boolean
 }
 
 const QUICK_ITEMS: NavItem[] = [
@@ -32,6 +34,7 @@ const QUICK_ITEMS: NavItem[] = [
   { to: '/payments', label: 'الدفعات', icon: CreditCard },
   { to: '/dashboard', label: 'التقارير', icon: BarChart3 },
   { to: '/settings', label: 'الإعدادات', icon: Settings },
+  { to: '/database', label: 'قاعدة البيانات', icon: Database, adminOnly: true },
 ]
 
 export function Layout({ children }: { children: React.ReactNode }) {
@@ -67,7 +70,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
                 className="hidden lg:flex items-center gap-1 ml-1"
                 aria-label="تنقل سريع بالأيقونات"
               >
-                {QUICK_ITEMS.map(({ to, label, icon: Icon }) => (
+                {QUICK_ITEMS.filter((item) => !item.adminOnly || profile?.role === 'admin').map(
+                  ({ to, label, icon: Icon }) => (
                   <NavLink
                     key={to}
                     to={to}
@@ -102,14 +106,26 @@ export function Layout({ children }: { children: React.ReactNode }) {
             </button>
 
             {isHome && (
-              <Link
-                to="/settings"
-                title="الإعدادات"
-                aria-label="الإعدادات"
-                className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-blue-100 hover:text-white transition-colors"
-              >
-                <Settings className="w-4 h-4" />
-              </Link>
+              <>
+                {profile?.role === 'admin' && (
+                  <Link
+                    to="/database"
+                    title="إدارة قاعدة البيانات"
+                    aria-label="إدارة قاعدة البيانات"
+                    className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-blue-100 hover:text-white transition-colors"
+                  >
+                    <Database className="w-4 h-4" />
+                  </Link>
+                )}
+                <Link
+                  to="/settings"
+                  title="الإعدادات"
+                  aria-label="الإعدادات"
+                  className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-blue-100 hover:text-white transition-colors"
+                >
+                  <Settings className="w-4 h-4" />
+                </Link>
+              </>
             )}
 
             {!isHome && (

@@ -259,3 +259,44 @@ export function SettingsAppIcon({ className = 'w-8 h-8 sm:w-9 sm:h-9' }: IconPro
     </svg>
   )
 }
+
+/** Layered database cylinders with glossy highlights and glowing emerald live status node */
+export function DatabaseAppIcon({ className = 'w-8 h-8 sm:w-9 sm:h-9' }: IconProps) {
+  return (
+    <svg viewBox="0 0 48 48" fill="none" className={className} aria-hidden="true">
+      {/* Bottom cylinder body */}
+      <path
+        d="M9 28.5V35.5C9 39.09 15.72 42 24 42C32.28 42 39 39.09 39 35.5V28.5C39 32.09 32.28 35 24 35C15.72 35 9 32.09 9 28.5Z"
+        fill="#ffffff"
+        fillOpacity="0.72"
+      />
+      {/* Middle cylinder body */}
+      <path
+        d="M9 19.5V26.5C9 30.09 15.72 33 24 33C32.28 33 39 30.09 39 26.5V19.5C39 23.09 32.28 26 24 26C15.72 26 9 23.09 9 19.5Z"
+        fill="#ffffff"
+        fillOpacity="0.88"
+      />
+      {/* Top cylinder body */}
+      <path
+        d="M9 11.5V17.5C9 21.09 15.72 24 24 24C32.28 24 39 21.09 39 17.5V11.5C39 15.09 32.28 18 24 18C15.72 18 9 15.09 9 11.5Z"
+        fill="#ffffff"
+      />
+      {/* Top ellipse cap */}
+      <ellipse cx="24" cy="11.5" rx="15" ry="6" fill="#e0f2fe" />
+      <ellipse cx="24" cy="11.2" rx="11.2" ry="3.8" fill="#ffffff" fillOpacity="0.85" />
+      {/* Subtle data slots */}
+      <rect x="14.5" y="20.2" width="6" height="2" rx="1" fill="#0f766e" fillOpacity="0.35" />
+      <rect x="14.5" y="29.2" width="6" height="2" rx="1" fill="#0f766e" fillOpacity="0.3" />
+      {/* Live emerald status badge */}
+      <circle cx="36.8" cy="36.2" r="6.4" fill="#064e3b" fillOpacity="0.24" />
+      <circle cx="36.8" cy="36.2" r="5.3" fill="#34d399" />
+      <path
+        d="M34.4 36.3L36 37.9L39.3 34.5"
+        stroke="#ffffff"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  )
+}

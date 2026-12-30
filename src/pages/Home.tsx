@@ -1,10 +1,12 @@
 import { useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import { ChevronLeft, FileSpreadsheet, Plus, Sparkles } from 'lucide-react'
+import { useAuth } from '../data/auth'
 import { useStore } from '../data/store'
 import { calcPartyBalance, calcTruckStatementSummary, getMonthTotals, round2 } from '../lib/calc'
 import { formatMoney, formatMonthLabel, getLatestMonth } from '../lib/format'
 import {
+  DatabaseAppIcon,
   PartiesAppIcon,
   PaymentsAppIcon,
   ReportsAppIcon,
@@ -14,7 +16,16 @@ import {
 } from '../components/AppIcons'
 
 export function Home() {
+  const { profile } = useAuth()
   const { data } = useStore()
+  const isAdmin = profile?.role === 'admin'
+  const totalRecords =
+    data.trips.length +
+    data.payments.length +
+    data.truckStatements.length +
+    data.parties.length +
+    data.trucks.length +
+    data.materials.length
 
   const latestMonth = useMemo(
     () => getLatestMonth(data.trips.map((t) => t.date)),
@@ -298,27 +309,55 @@ export function Home() {
         </div>
       </section>
 
-      {/* Sleek Horizontal Settings Bar (no orphan tile!) */}
-      <Link
-        to="/settings"
-        className="group flex items-center justify-between gap-4 rounded-2xl bg-white border border-slate-200/80 p-4 shadow-sm hover:shadow-md hover:border-slate-300 transition-all"
-      >
-        <div className="flex items-center gap-3.5 min-w-0">
-          <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-slate-600 via-slate-700 to-slate-900 shadow-md flex items-center justify-center shrink-0">
-            <SettingsAppIcon className="w-7 h-7" />
+      {/* Bottom Utility Bars: Settings (+ Admin Database Management) */}
+      <div className={isAdmin ? 'grid grid-cols-1 md:grid-cols-2 gap-3.5' : ''}>
+        <Link
+          to="/settings"
+          className="group flex items-center justify-between gap-4 rounded-2xl bg-white border border-slate-200/80 p-4 shadow-sm hover:shadow-md hover:border-slate-300 transition-all"
+        >
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-slate-600 via-slate-700 to-slate-900 shadow-md flex items-center justify-center shrink-0">
+              <SettingsAppIcon className="w-7 h-7" />
+            </div>
+            <div className="min-w-0">
+              <h4 className="text-sm sm:text-base font-extrabold text-slate-900 group-hover:text-brand-900">
+                الإعدادات والبيانات الأساسية
+              </h4>
+              <p className="text-xs text-slate-500 truncate">
+                بيانات الشركة، {data.trucks.length} سيارة، {data.materials.length} خامات، وإدارة المستخدمين
+              </p>
+            </div>
           </div>
-          <div className="min-w-0">
-            <h4 className="text-sm sm:text-base font-extrabold text-slate-900 group-hover:text-brand-900">
-              الإعدادات والبيانات الأساسية
-            </h4>
-            <p className="text-xs text-slate-500 truncate">
-              بيانات الشركة، {data.trucks.length} سيارة (بابور/مقطورة)، {data.materials.length}{' '}
-              خامات، والمستخدمين المصرح لهم
-            </p>
-          </div>
-        </div>
-        <ChevronLeft className="w-5 h-5 text-slate-400 group-hover:text-brand-900 group-hover:-translate-x-1 transition-all shrink-0" />
-      </Link>
+          <ChevronLeft className="w-5 h-5 text-slate-400 group-hover:text-brand-900 group-hover:-translate-x-1 transition-all shrink-0" />
+        </Link>
+
+        {isAdmin && (
+          <Link
+            to="/database"
+            className="group flex items-center justify-between gap-4 rounded-2xl bg-white border border-slate-200/80 p-4 shadow-sm hover:shadow-md hover:border-teal-300 transition-all"
+          >
+            <div className="flex items-center gap-3.5 min-w-0">
+              <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-teal-600 via-emerald-700 to-brand-900 shadow-md flex items-center justify-center shrink-0">
+                <DatabaseAppIcon className="w-7 h-7" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h4 className="text-sm sm:text-base font-extrabold text-slate-900 group-hover:text-brand-900">
+                    إدارة قاعدة البيانات
+                  </h4>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-800 border border-indigo-200/70">
+                    للمدير فقط
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500 truncate">
+                  {totalRecords.toLocaleString('en-US')} سجل تشغيلي • نسخ احتياطي واستعادة وصيانة
+                </p>
+              </div>
+            </div>
+            <ChevronLeft className="w-5 h-5 text-slate-400 group-hover:text-teal-700 group-hover:-translate-x-1 transition-all shrink-0" />
+          </Link>
+        )}
+      </div>
     </div>
   )
 }
