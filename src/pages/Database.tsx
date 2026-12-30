@@ -138,6 +138,10 @@ function buildTimestamp(): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}`
 }
 
+function normalizeArabic(value: string): string {
+  return value.trim().replace(/\s+/g, ' ').replace(/[أإآ]/g, 'ا')
+}
+
 export function Database() {
   const { profile } = useAuth()
   const { data, refreshAll } = useStore()
@@ -155,6 +159,7 @@ export function Database() {
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const [pendingBackup, setPendingBackup] = useState<{ filename: string; payload: DbBackupPayload } | null>(null)
   const [restoreConfirmText, setRestoreConfirmText] = useState('')
+  const [restoreError, setRestoreError] = useState<string | null>(null)
   const [restoring, setRestoring] = useState(false)
 
   // Explorer state
@@ -165,6 +170,7 @@ export function Database() {
   // Cleanup state
   const [cleanupScope, setCleanupScope] = useState<DbCleanupScope | null>(null)
   const [cleanupConfirmText, setCleanupConfirmText] = useState('')
+  const [cleanupError, setCleanupError] = useState<string | null>(null)
   const [resetOpeningBalances, setResetOpeningBalances] = useState(false)
   const [cleaning, setCleaning] = useState(false)
 
@@ -349,6 +355,7 @@ export function Database() {
         }
       }
       setRestoreConfirmText('')
+      setRestoreError(null)
       setPendingBackup({ filename: file.name, payload: parsed as DbBackupPayload })
     } catch (err) {
       setNotice({
@@ -358,25 +365,30 @@ export function Database() {
     }
   }
 
+  const isRestoreConfirmed = normalizeArabic(restoreConfirmText) === normalizeArabic('استعادة')
+  const isCleanupConfirmed = normalizeArabic(cleanupConfirmText) === normalizeArabic('تأكيد الحذف')
+
   const handleConfirmRestore = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!pendingBackup || restoreConfirmText.trim() !== 'استعادة') return
+    if (!pendingBackup || !isRestoreConfirmed) return
     setRestoring(true)
+    setRestoreError(null)
     setNotice(null)
     try {
       await restoreDbBackup(pendingBackup.payload, restoreConfirmText.trim())
       setPendingBackup(null)
       setRestoreConfirmText('')
+      setRestoreError(null)
       await Promise.all([refreshAll(), loadStats()])
       setNotice({
         type: 'success',
         text: 'تمت استعادة النسخة الاحتياطية بالكامل بنجاح وتحديث جميع البيانات.',
       })
+      window.scrollTo({ top: 0, behavior: 'smooth' })
     } catch (err) {
-      setNotice({
-        type: 'error',
-        text: err instanceof Error ? err.message : 'فشلت عملية الاستعادة، لم تتغير بياناتك.',
-      })
+      const msg = err instanceof Error ? err.message : 'فشلت عملية الاستعادة، لم تتغير بياناتك.'
+      setRestoreError(msg)
+      setNotice({ type: 'error', text: msg })
     } finally {
       setRestoring(false)
     }
@@ -384,8 +396,9 @@ export function Database() {
 
   const handleConfirmCleanup = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!cleanupScope || cleanupConfirmText.trim() !== 'تأكيد الحذف') return
+    if (!cleanupScope || !isCleanupConfirmed) return
     setCleaning(true)
+    setCleanupError(null)
     setNotice(null)
     try {
       const res = await cleanupDbData(
@@ -395,6 +408,7 @@ export function Database() {
       )
       setCleanupScope(null)
       setCleanupConfirmText('')
+      setCleanupError(null)
       setResetOpeningBalances(false)
       await Promise.all([refreshAll(), loadStats()])
       const totalDeleted = Object.values(res.deleted).reduce((s, n) => s + Number(n || 0), 0)
@@ -402,11 +416,11 @@ export function Database() {
         type: 'success',
         text: `تم تنفيذ عملية التنظيف بنجاح (تم حذف ${totalDeleted} سجل${res.openingBalancesReset > 0 ? ` وتصفير رصيد ${res.openingBalancesReset} جهة` : ''}).`,
       })
+      window.scrollTo({ top: 0, behavior: 'smooth' })
     } catch (err) {
-      setNotice({
-        type: 'error',
-        text: err instanceof Error ? err.message : 'تعذر تنفيذ عملية التنظيف.',
-      })
+      const msg = err instanceof Error ? err.message : 'تعذر تنفيذ عملية التنظيف.'
+      setCleanupError(msg)
+      setNotice({ type: 'error', text: msg })
     } finally {
       setCleaning(false)
     }
@@ -909,6 +923,7 @@ export function Database() {
                   type="button"
                   onClick={() => {
                     setCleanupConfirmText('')
+                    setCleanupError(null)
                     setResetOpeningBalances(false)
                     setCleanupScope(opt.scope)
                   }}
@@ -935,11 +950,18 @@ export function Database() {
           if (restoring) return
           setPendingBackup(null)
           setRestoreConfirmText('')
+          setRestoreError(null)
         }}
         maxWidthClass="max-w-lg"
       >
         {pendingBackup && (
           <form onSubmit={handleConfirmRestore} className="space-y-4">
+            {restoreError && (
+              <div className="rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs sm:text-sm font-semibold px-3.5 py-2.5 flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{restoreError}</span>
+              </div>
+            )}
             <div className="rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs sm:text-sm p-3 leading-relaxed">
               <strong>تنبيه هام:</strong> سيتم استبدال البيانات التشغيلية الحالية بالكامل بمحتوى الملف{' '}
               <span className="font-mono font-bold" dir="ltr">
@@ -994,6 +1016,7 @@ export function Database() {
                 onClick={() => {
                   setPendingBackup(null)
                   setRestoreConfirmText('')
+                  setRestoreError(null)
                 }}
                 className="px-4 py-2 rounded-xl text-sm font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 disabled:opacity-50"
               >
@@ -1001,7 +1024,7 @@ export function Database() {
               </button>
               <button
                 type="submit"
-                disabled={restoring || restoreConfirmText.trim() !== 'استعادة'}
+                disabled={restoring || !isRestoreConfirmed}
                 className="px-5 py-2 rounded-xl text-sm font-bold text-white bg-brand-900 hover:bg-brand-800 disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 {restoring ? 'جاري الاستعادة...' : 'تأكيد الاستعادة'}
@@ -1019,12 +1042,19 @@ export function Database() {
           if (cleaning) return
           setCleanupScope(null)
           setCleanupConfirmText('')
+          setCleanupError(null)
           setResetOpeningBalances(false)
         }}
         maxWidthClass="max-w-md"
       >
         {activeCleanupMeta && (
           <form onSubmit={handleConfirmCleanup} className="space-y-4">
+            {cleanupError && (
+              <div className="rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs sm:text-sm font-semibold px-3.5 py-2.5 flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{cleanupError}</span>
+              </div>
+            )}
             <div className="rounded-xl bg-rose-50 border border-rose-200 text-rose-900 text-xs sm:text-sm p-3 leading-relaxed">
               <strong>تحذير:</strong> {activeCleanupMeta.description} لا يمكن التراجع عن هذه العملية إلا من خلال نسخة احتياطية محفوظة مسبقاً.
             </div>
@@ -1061,6 +1091,7 @@ export function Database() {
                 onClick={() => {
                   setCleanupScope(null)
                   setCleanupConfirmText('')
+                  setCleanupError(null)
                   setResetOpeningBalances(false)
                 }}
                 className="px-4 py-2 rounded-xl text-sm font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 disabled:opacity-50"
@@ -1069,7 +1100,7 @@ export function Database() {
               </button>
               <button
                 type="submit"
-                disabled={cleaning || cleanupConfirmText.trim() !== 'تأكيد الحذف'}
+                disabled={cleaning || !isCleanupConfirmed}
                 className="px-5 py-2 rounded-xl text-sm font-bold text-white bg-rose-600 hover:bg-rose-700 disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 {cleaning ? 'جاري التنفيذ...' : 'تنفيذ الحذف النهائي'}

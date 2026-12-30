@@ -20,6 +20,10 @@ const OPERATIONAL_TABLES = [
 
 const VALID_SCOPES = new Set(['trips', 'payments', 'truck_statements', 'transactions'])
 
+function normalizeArabic(value: string): string {
+  return value.trim().replace(/\s+/g, ' ').replace(/[أإآ]/g, 'ا')
+}
+
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -136,8 +140,8 @@ Deno.serve(async (req: Request) => {
     }
 
     if (action === 'restore_backup') {
-      const confirmText = typeof body.confirmText === 'string' ? body.confirmText.trim() : ''
-      if (confirmText !== 'استعادة') {
+      const confirmText = typeof body.confirmText === 'string' ? body.confirmText : ''
+      if (normalizeArabic(confirmText) !== normalizeArabic('استعادة')) {
         return jsonResponse({ error: 'يرجى كتابة كلمة "استعادة" للتأكيد.' }, 400)
       }
 
@@ -172,13 +176,13 @@ Deno.serve(async (req: Request) => {
 
     if (action === 'cleanup') {
       const scope = typeof body.scope === 'string' ? body.scope.trim() : ''
-      const confirmText = typeof body.confirmText === 'string' ? body.confirmText.trim() : ''
+      const confirmText = typeof body.confirmText === 'string' ? body.confirmText : ''
       const resetOpeningBalances = Boolean(body.resetOpeningBalances)
 
       if (!VALID_SCOPES.has(scope)) {
         return jsonResponse({ error: 'نطاق التنظيف غير صالح.' }, 400)
       }
-      if (confirmText !== 'تأكيد الحذف') {
+      if (normalizeArabic(confirmText) !== normalizeArabic('تأكيد الحذف')) {
         return jsonResponse({ error: 'يرجى كتابة عبارة "تأكيد الحذف" للمتابعة.' }, 400)
       }
 
