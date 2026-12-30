@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react'
-import { Check, Pencil, Plus, ShieldCheck, Trash2 } from 'lucide-react'
+import React, { useMemo, useState } from 'react'
+import { Lock, Pencil, Plus, ShieldCheck, Trash2 } from 'lucide-react'
 import { useStore } from '../data/store'
 import type { Material, Truck } from '../types'
 import { makeId } from '../lib/format'
@@ -29,24 +29,11 @@ const ROLE_LABELS: Record<string, string> = {
 export function Settings() {
   const {
     data,
-    updateCompany,
     upsertTruck,
     deleteTruck,
     upsertMaterial,
     deleteMaterial,
   } = useStore()
-
-  const [companyName, setCompanyName] = useState(data.company.name)
-  const [companyOwner, setCompanyOwner] = useState(data.company.owner)
-  const [companyPhones, setCompanyPhones] = useState(data.company.phones)
-  const [savedFlag, setSavedFlag] = useState(false)
-  const [savingCompany, setSavingCompany] = useState(false)
-
-  useEffect(() => {
-    setCompanyName(data.company.name)
-    setCompanyOwner(data.company.owner)
-    setCompanyPhones(data.company.phones)
-  }, [data.company])
 
   const [truckModal, setTruckModal] = useState(false)
   const [truckForm, setTruckForm] = useState<TruckFormState | null>(null)
@@ -61,26 +48,6 @@ export function Settings() {
     [data.parties],
   )
   const ownerMap = useMemo(() => new Map(data.parties.map((p) => [p.id, p.name])), [data.parties])
-
-  const handleSaveCompany = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setSavingCompany(true)
-    try {
-      await updateCompany({
-        id: data.company.id,
-        name: companyName.trim(),
-        owner: companyOwner.trim(),
-        phones: companyPhones.trim(),
-        address: data.company.address,
-      })
-      setSavedFlag(true)
-      setTimeout(() => setSavedFlag(false), 2500)
-    } catch {
-      // store surfaces error banner
-    } finally {
-      setSavingCompany(false)
-    }
-  }
 
   const handleSaveTruck = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -128,63 +95,39 @@ export function Settings() {
         </p>
       </div>
 
-      {/* Company Info */}
-      <form
-        onSubmit={handleSaveCompany}
-        className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 space-y-4"
-      >
-        <div className="flex items-center justify-between">
+      {/* Company Info (read-only) */}
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 space-y-4">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
           <h3 className="text-base font-bold text-slate-900">بيانات الشركة (تظهر في الطباعة)</h3>
-          {savedFlag && (
-            <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full">
-              <Check className="w-3.5 h-3.5" />
-              تم الحفظ في قاعدة البيانات
-            </span>
-          )}
+          <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600 bg-slate-100 px-2.5 py-1 rounded-full">
+            <Lock className="w-3.5 h-3.5" />
+            للعرض فقط
+          </span>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           <div>
-            <label className="block text-xs font-bold text-slate-600 mb-1">اسم الشركة</label>
-            <input
-              type="text"
-              required
-              value={companyName}
-              onChange={(e) => setCompanyName(e.target.value)}
-              className="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm focus:ring-2 focus:ring-brand-500 focus:outline-none"
-            />
+            <div className="text-xs font-bold text-slate-600 mb-1">اسم الشركة</div>
+            <div className="bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-bold text-slate-800">
+              {data.company.name}
+            </div>
           </div>
           <div>
-            <label className="block text-xs font-bold text-slate-600 mb-1">اسم المالك / المسؤول</label>
-            <input
-              type="text"
-              required
-              value={companyOwner}
-              onChange={(e) => setCompanyOwner(e.target.value)}
-              className="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm focus:ring-2 focus:ring-brand-500 focus:outline-none"
-            />
+            <div className="text-xs font-bold text-slate-600 mb-1">اسم المالك / المسؤول</div>
+            <div className="bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-bold text-slate-800">
+              {data.company.owner}
+            </div>
           </div>
           <div>
-            <label className="block text-xs font-bold text-slate-600 mb-1">أرقام التليفون</label>
-            <input
-              type="text"
-              required
-              value={companyPhones}
-              onChange={(e) => setCompanyPhones(e.target.value)}
-              className="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm tabular-nums focus:ring-2 focus:ring-brand-500 focus:outline-none"
+            <div className="text-xs font-bold text-slate-600 mb-1">أرقام التليفون</div>
+            <div
+              className="bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-bold text-slate-800 tabular-nums text-right"
               dir="ltr"
-            />
+            >
+              {data.company.phones}
+            </div>
           </div>
         </div>
-        <div className="flex justify-end">
-          <button
-            type="submit"
-            disabled={savingCompany}
-            className="px-5 py-2 rounded-xl bg-brand-900 text-white text-sm font-bold hover:bg-brand-800 disabled:opacity-60"
-          >
-            {savingCompany ? 'جاري الحفظ...' : 'حفظ بيانات الشركة'}
-          </button>
-        </div>
-      </form>
+      </div>
 
       {/* Trucks */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
