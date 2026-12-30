@@ -300,3 +300,44 @@ export function DatabaseAppIcon({ className = 'w-8 h-8 sm:w-9 sm:h-9' }: IconPro
     </svg>
   )
 }
+
+/** Aggregate quarry mound with stacked rocks and emerald reconciliation checkmark */
+export function CrushersAppIcon({ className = 'w-8 h-8 sm:w-9 sm:h-9' }: IconProps) {
+  return (
+    <svg viewBox="0 0 48 48" fill="none" className={className} aria-hidden="true">
+      {/* Ground line */}
+      <rect x="6" y="38.5" width="36" height="2.6" rx="1.3" fill="#ffffff" fillOpacity="0.34" />
+      {/* Back peak */}
+      <path
+        d="M21 36L31.5 14.5C32.3 12.8 34.7 12.8 35.5 14.5L43 36H21Z"
+        fill="#ffffff"
+        fillOpacity="0.58"
+      />
+      {/* Main quarry mountain */}
+      <path
+        d="M6.5 36L19 11.5C19.9 9.7 22.5 9.7 23.4 11.5L36 36H6.5Z"
+        fill="#ffffff"
+      />
+      {/* Snow/highlight ridge facet */}
+      <path
+        d="M21.2 12.8L16.5 22L19.8 20.4L22.5 23L25.5 20L21.2 12.8Z"
+        fill="#a7f3d0"
+        fillOpacity="0.88"
+      />
+      {/* Aggregate pebbles */}
+      <circle cx="14.5" cy="31.5" r="2.1" fill="#047857" fillOpacity="0.28" />
+      <circle cx="20.5" cy="32.5" r="1.7" fill="#047857" fillOpacity="0.22" />
+      <circle cx="25.5" cy="30.8" r="1.4" fill="#047857" fillOpacity="0.24" />
+      {/* Live reconciliation check badge */}
+      <circle cx="37" cy="35" r="6.4" fill="#064e3b" fillOpacity="0.28" />
+      <circle cx="37" cy="35" r="5.3" fill="#fbbf24" />
+      <path
+        d="M34.6 35.1L36.2 36.7L39.5 33.3"
+        stroke="#064e3b"
+        strokeWidth="2.1"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  )
+}

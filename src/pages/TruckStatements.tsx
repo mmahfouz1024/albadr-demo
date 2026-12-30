@@ -60,6 +60,7 @@ interface EditorState {
     unitPrice: string
     materialName: string
     location: string
+    crusherPartyId: string
   }>
   custodies: Array<{
     id: string
@@ -81,6 +82,7 @@ function emptyRow(defaultMaterial = '', defaultLocation = '') {
     unitPrice: '',
     materialName: defaultMaterial,
     location: defaultLocation,
+    crusherPartyId: '',
   }
 }
 
@@ -99,6 +101,10 @@ export function TruckStatements() {
     () => data.parties.filter((p) => p.type === 'truck_owner'),
     [data.parties],
   )
+  const suppliers = useMemo(
+    () => data.parties.filter((p) => p.type === 'supplier'),
+    [data.parties],
+  )
   const partyMap = useMemo(() => new Map(data.parties.map((p) => [p.id, p])), [data.parties])
   const locations = useMemo(
     () => getUniqueLocations(data.trips, data.truckStatements),
@@ -111,6 +117,7 @@ export function TruckStatements() {
   const [saving, setSaving] = useState(false)
   const [feedback, setFeedback] = useState<string | null>(null)
   const [feedbackTone, setFeedbackTone] = useState<'info' | 'success' | 'error'>('info')
+  const [showCrusherInPrint, setShowCrusherInPrint] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<TruckStatement | null>(null)
 
   // Quick-add truck owner inline panel
@@ -269,6 +276,7 @@ export function TruckStatements() {
         unitPrice: String(r.unitPrice),
         materialName: r.materialName,
         location: r.location,
+        crusherPartyId: r.crusherPartyId ?? '',
       })),
       custodies: stmt.custodies.map((c) => ({
         id: c.id,
@@ -306,6 +314,7 @@ export function TruckStatements() {
             unitPrice: '',
             materialName: baseRow?.materialName || data.materials[0]?.name || '',
             location: '',
+            crusherPartyId: baseRow?.crusherPartyId ?? '',
           }
 
     const nextRows = [...editor.rows]
@@ -357,11 +366,29 @@ export function TruckStatements() {
     const nextCustody = editor.id
       ? Number(editor.custodyDeduction) || 0
       : suggestPreviousCustody(nextPartyId)
+    let nextRows = editor.rows
+    if (!editor.id && nextPartyId && editor.rows.length > 0 && !editor.rows[0].tractorPlate.trim()) {
+      const defaultTruck = data.trucks.find((t) => t.supplierId === nextPartyId)
+      if (defaultTruck) {
+        nextRows = editor.rows.map((r, i) =>
+          i === 0
+            ? {
+                ...r,
+                truckId: defaultTruck.id,
+                tractorPlate: defaultTruck.plate,
+                trailerPlate: defaultTruck.trailerPlate ?? '',
+                cubic: String(defaultTruck.capacityM3),
+              }
+            : r,
+        )
+      }
+    }
     setEditor({
       ...editor,
       partyId: nextPartyId,
       previousBalance: String(nextPrev),
       custodyDeduction: String(nextCustody),
+      rows: nextRows,
     })
   }
 
@@ -422,6 +449,7 @@ export function TruckStatements() {
         unitPrice: number
         materialName: string
         location: string
+        crusherPartyId: string
       }
     >()
 
@@ -431,7 +459,7 @@ export function TruckStatements() {
       const trailer = tr?.trailerPlate ?? ''
       const matName = matMap.get(t.materialId) ?? 'خامة'
       const price = t.purchasePrice || t.salePrice
-      const key = `${t.truckId}|${tractor}|${matName}|${t.location}|${price}`
+      const key = `${t.truckId}|${tractor}|${matName}|${t.location}|${price}|${t.supplierId ?? ''}`
       const cur = grouped.get(key)
       if (cur) {
         cur.tripsCount += 1
@@ -448,6 +476,7 @@ export function TruckStatements() {
           unitPrice: price,
           materialName: matName,
           location: t.location,
+          crusherPartyId: t.supplierId ?? '',
         })
       }
     }
@@ -463,6 +492,7 @@ export function TruckStatements() {
       unitPrice: String(g.unitPrice),
       materialName: g.materialName,
       location: g.location,
+      crusherPartyId: g.crusherPartyId,
     }))
 
     setEditor({ ...editor, rows: importedRows })
@@ -483,6 +513,7 @@ export function TruckStatements() {
       unitPrice: Number(r.unitPrice) || 0,
       materialName: r.materialName.trim(),
       location: r.location.trim(),
+      crusherPartyId: r.crusherPartyId || undefined,
     }))
   }, [editor])
 
@@ -1180,6 +1211,15 @@ export function TruckStatements() {
                 <option value="open">الحالة: مفتوح</option>
                 <option value="settled">الحالة: تمت التصفية</option>
               </select>
+              <label className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 bg-emerald-50/70 border border-emerald-200 rounded-lg px-2.5 py-1.5 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={showCrusherInPrint}
+                  onChange={(e) => setShowCrusherInPrint(e.target.checked)}
+                  className="accent-emerald-700 w-3.5 h-3.5"
+                />
+                <span>إظهار الكسّارة في الطباعة</span>
+              </label>
             </div>
             <input
               type="text"
@@ -1451,6 +1491,24 @@ export function TruckStatements() {
                   />
                 </div>
 
+                <div>
+                  <label className="block text-[11px] font-bold text-emerald-800 mb-1">
+                    الكسّارة / المحجر (اختياري للمطابقة)
+                  </label>
+                  <select
+                    value={r.crusherPartyId}
+                    onChange={(e) => updateRow(r.id, { crusherPartyId: e.target.value })}
+                    className="w-full border border-emerald-300 rounded-lg px-2.5 py-1.5 text-xs bg-white font-semibold"
+                  >
+                    <option value="">— غير محدد —</option>
+                    {suppliers.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
                 <div className="flex items-center justify-between gap-2 bg-white border border-blue-200 rounded-lg px-3 py-2 text-xs">
                   <div>
                     <span className="text-slate-500">إجمالي الأمتار: </span>
@@ -1557,6 +1615,12 @@ export function TruckStatements() {
                 >
                   الموقع
                 </th>
+                <th
+                  rowSpan={2}
+                  className={`${showCrusherInPrint ? '' : 'no-print '}py-1.5 px-2 border border-blue-800 font-extrabold text-center whitespace-nowrap bg-emerald-50/80 text-emerald-950`}
+                >
+                  الكسّارة / المحجر
+                </th>
                 {mode === 'edit' && (
                   <th
                     rowSpan={2}
@@ -1612,6 +1676,11 @@ export function TruckStatements() {
                       </td>
                       <td className="py-2 px-2 border border-blue-800 text-center">
                         {r.location || '—'}
+                      </td>
+                      <td
+                        className={`${showCrusherInPrint ? '' : 'no-print '}py-2 px-2 border border-blue-800 text-center text-xs font-semibold text-emerald-900`}
+                      >
+                        {r.crusherPartyId ? (partyMap.get(r.crusherPartyId)?.name ?? '—') : '—'}
                       </td>
                     </tr>
                   )
@@ -1724,6 +1793,22 @@ export function TruckStatements() {
                         className="w-full border border-slate-300 rounded px-1.5 py-1 text-xs text-center focus:ring-2 focus:ring-brand-500 focus:outline-none"
                       />
                     </td>
+                    <td
+                      className={`${showCrusherInPrint ? '' : 'no-print '}p-1 border border-blue-800 min-w-[115px] bg-emerald-50/30`}
+                    >
+                      <select
+                        value={r.crusherPartyId}
+                        onChange={(e) => updateRow(r.id, { crusherPartyId: e.target.value })}
+                        className="w-full border border-emerald-300 rounded px-1 py-1 text-[11px] bg-white font-semibold"
+                      >
+                        <option value="">— اختياري —</option>
+                        {suppliers.map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.name}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
                     <td className="no-print p-1 border border-blue-800 text-center whitespace-nowrap">
                       <div className="inline-flex items-center justify-center gap-0.5">
                         <button
@@ -1775,7 +1860,9 @@ export function TruckStatements() {
                 <td className="py-2 px-2 border border-blue-800 text-center tabular-nums text-blue-900">
                   {formatMoney(summary.dueTotal)}
                 </td>
-                <td colSpan={mode === 'edit' ? 3 : 2} className="py-2 px-2 border border-blue-800" />
+                <td colSpan={2} className="py-2 px-2 border border-blue-800" />
+                <td className={`${showCrusherInPrint ? '' : 'no-print '}py-2 px-2 border border-blue-800`} />
+                {mode === 'edit' && <td className="no-print py-2 px-2 border border-blue-800" />}
               </tr>
             </tfoot>
           </table>

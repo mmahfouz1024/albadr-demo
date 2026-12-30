@@ -65,6 +65,34 @@ export interface TruckStatementRow {
   unitPrice: number
   materialName: string
   location: string
+  crusherPartyId?: string
+}
+
+export interface CrusherStatementRow {
+  id: string
+  sortOrder: number
+  serialNo?: string
+  receiptDate: string // ISO YYYY-MM-DD
+  receiptNo?: string
+  accountName?: string
+  truckId?: string
+  tractorPlate: string
+  trailerPlate?: string
+  cubic: number
+  materialName: string
+}
+
+export interface CrusherStatement {
+  id: string
+  partyId: string
+  periodFrom: string
+  periodTo: string
+  previousBalance: number
+  paymentAmount: number
+  materialPrices: Record<string, number>
+  status: StatementStatus
+  notes?: string
+  rows: CrusherStatementRow[]
 }
 
 export interface TruckStatementCustody {
@@ -136,6 +164,7 @@ export interface AppData {
   trips: Trip[]
   payments: Payment[]
   truckStatements: TruckStatement[]
+  crusherStatements: CrusherStatement[]
   profiles: UserProfile[]
 }
 

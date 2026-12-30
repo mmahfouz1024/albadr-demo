@@ -1,9 +1,11 @@
 import type {
   AppData,
+  CrusherStatement,
   Material,
   Party,
   Payment,
   Trip,
+  Truck,
   TruckStatement,
   TruckStatementRow,
 } from '../types'
@@ -470,5 +472,287 @@ export function getMonthTotals(data: AppData, ym: string) {
     purchases: round2(purchases),
     profit: round2(profit),
     cubic: round2(cubic),
+  }
+}
+
+export const STANDARD_CRUSHER_MATERIALS = [
+  'سن 1',
+  'سن 1.5',
+  'سن 3',
+  'سن مخلوط',
+  'طبقة',
+  'طبقة مخلوط',
+  'بودرة',
+  'بودرة سمسمية',
+] as const
+
+export interface CrusherMaterialSummaryRow {
+  materialName: string
+  cubic: number
+  price: number
+  total: number
+  count: number
+}
+
+export interface CrusherStatementSummary {
+  materialRows: CrusherMaterialSummaryRow[]
+  totalTrips: number
+  totalCubic: number
+  periodTotal: number
+  previousBalance: number
+  grandTotal: number
+  paymentAmount: number
+  remaining: number
+}
+
+export function calcCrusherStatementSummary(
+  stmt: Pick<CrusherStatement, 'rows' | 'materialPrices' | 'previousBalance' | 'paymentAmount'>,
+): CrusherStatementSummary {
+  const grouped = new Map<string, { cubic: number; count: number }>()
+  for (const r of stmt.rows) {
+    const key = r.materialName.trim()
+    if (!key) continue
+    const cur = grouped.get(key)
+    const cubic = Number(r.cubic) || 0
+    if (cur) {
+      cur.cubic += cubic
+      cur.count += 1
+    } else {
+      grouped.set(key, { cubic, count: 1 })
+    }
+  }
+
+  const orderedNames: string[] = [...STANDARD_CRUSHER_MATERIALS]
+  for (const k of grouped.keys()) {
+    if (!orderedNames.includes(k)) orderedNames.push(k)
+  }
+  for (const k of Object.keys(stmt.materialPrices ?? {})) {
+    if (k.trim() && !orderedNames.includes(k.trim())) orderedNames.push(k.trim())
+  }
+
+  let totalCubic = 0
+  let totalTrips = 0
+  let periodTotal = 0
+
+  const materialRows: CrusherMaterialSummaryRow[] = orderedNames.map((materialName) => {
+    const entry = grouped.get(materialName)
+    const cubic = round2(entry?.cubic ?? 0)
+    const count = entry?.count ?? 0
+    const price = round2(Number(stmt.materialPrices?.[materialName]) || 0)
+    const total = round2(cubic * price)
+    totalCubic += cubic
+    totalTrips += count
+    periodTotal += total
+    return { materialName, cubic, price, total, count }
+  })
+
+  const roundedTotalCubic = round2(totalCubic)
+  const roundedPeriodTotal = round2(periodTotal)
+  const previousBalance = round2(Number(stmt.previousBalance) || 0)
+  const grandTotal = round2(roundedPeriodTotal + previousBalance)
+  const paymentAmount = round2(Number(stmt.paymentAmount) || 0)
+  const remaining = round2(grandTotal - paymentAmount)
+
+  return {
+    materialRows,
+    totalTrips,
+    totalCubic: roundedTotalCubic,
+    periodTotal: roundedPeriodTotal,
+    previousBalance,
+    grandTotal,
+    paymentAmount,
+    remaining,
+  }
+}
+
+export function normalizePlateKey(tractorPlate?: string, trailerPlate?: string): string {
+  const combined = [tractorPlate ?? '', trailerPlate ?? '']
+    .join('/')
+    .replace(/\s+/g, '')
+    .split(/[\/\-]+/)
+    .map((p) => p.trim().toLowerCase())
+    .filter(Boolean)
+  if (combined.length === 0) return 'unknown'
+  return Array.from(new Set(combined)).sort().join('/')
+}
+
+export type ReconciliationStatus = 'matched' | 'shortage' | 'surplus' | 'cubic_diff'
+
+export interface CrusherReconciliationRow {
+  key: string
+  displayPlate: string
+  ownerNames: string[]
+  crusherTrips: number
+  crusherMeters: number
+  truckTrips: number
+  truckMeters: number
+  diffTrips: number // crusherTrips - truckTrips (>0 means shortage / missing from owner statement)
+  diffMeters: number // crusherMeters - truckMeters
+  status: ReconciliationStatus
+  materialsSummary: string
+  locationsSummary: string
+}
+
+export interface CrusherReconciliationSummary {
+  rows: CrusherReconciliationRow[]
+  totalCrusherTrips: number
+  totalCrusherMeters: number
+  totalTruckTrips: number
+  totalTruckMeters: number
+  shortageTrips: number
+  shortageMeters: number
+  diffMeters: number
+}
+
+export function buildCrusherReconciliation(
+  crusherPartyId: string,
+  from: string,
+  to: string,
+  crusherStatements: CrusherStatement[],
+  truckStatements: TruckStatement[],
+  parties: Party[],
+  trucks: Truck[],
+): CrusherReconciliationSummary {
+  const partyMap = new Map(parties.map((p) => [p.id, p.name]))
+  const truckOwnerByPlate = new Map<string, string>()
+  for (const tr of trucks) {
+    if (tr.supplierId) {
+      const ownerName = partyMap.get(tr.supplierId)
+      if (ownerName) {
+        truckOwnerByPlate.set(normalizePlateKey(tr.plate, tr.trailerPlate), ownerName)
+      }
+    }
+  }
+
+  interface Bucket {
+    displayPlate: string
+    owners: Set<string>
+    crusherTrips: number
+    crusherMeters: number
+    truckTrips: number
+    truckMeters: number
+    materials: Set<string>
+    locations: Set<string>
+  }
+
+  const buckets = new Map<string, Bucket>()
+  const ensureBucket = (key: string, displayPlate: string): Bucket => {
+    let b = buckets.get(key)
+    if (!b) {
+      b = {
+        displayPlate: displayPlate || key,
+        owners: new Set<string>(),
+        crusherTrips: 0,
+        crusherMeters: 0,
+        truckTrips: 0,
+        truckMeters: 0,
+        materials: new Set<string>(),
+        locations: new Set<string>(),
+      }
+      const inferredOwner = truckOwnerByPlate.get(key)
+      if (inferredOwner) b.owners.add(inferredOwner)
+      buckets.set(key, b)
+    }
+    return b
+  }
+
+  // 1. Aggregate crusher statement receipts in range
+  for (const cs of crusherStatements) {
+    if (crusherPartyId && cs.partyId !== crusherPartyId) continue
+    for (const r of cs.rows) {
+      if (from && r.receiptDate < from) continue
+      if (to && r.receiptDate > to) continue
+      const key = normalizePlateKey(r.tractorPlate, r.trailerPlate)
+      const plateLabel = r.trailerPlate ? `${r.tractorPlate}/${r.trailerPlate}` : r.tractorPlate
+      const b = ensureBucket(key, plateLabel)
+      b.crusherTrips += 1
+      b.crusherMeters += Number(r.cubic) || 0
+      if (r.materialName.trim()) b.materials.add(r.materialName.trim())
+    }
+  }
+
+  // 2. Aggregate truck statement rows linked to this crusher overlapping period
+  for (const ts of truckStatements) {
+    const overlapsPeriod =
+      (!from || (ts.periodTo || ts.issueDate) >= from) &&
+      (!to || (ts.periodFrom || ts.issueDate) <= to)
+    if (!overlapsPeriod) continue
+    const ownerName = partyMap.get(ts.partyId)
+
+    for (const r of ts.rows) {
+      if (!r.crusherPartyId) continue
+      if (crusherPartyId && r.crusherPartyId !== crusherPartyId) continue
+      const key = normalizePlateKey(r.tractorPlate, r.trailerPlate)
+      const plateLabel = r.trailerPlate ? `${r.tractorPlate}/${r.trailerPlate}` : r.tractorPlate
+      const b = ensureBucket(key, plateLabel)
+      const rc = calcTruckStatementRow(r)
+      b.truckTrips += Number(r.tripsCount) || 0
+      b.truckMeters += rc.totalMeters
+      if (ownerName) b.owners.add(ownerName)
+      if (r.materialName.trim()) b.materials.add(r.materialName.trim())
+      if (r.location.trim()) b.locations.add(r.location.trim())
+    }
+  }
+
+  let totalCrusherTrips = 0
+  let totalCrusherMeters = 0
+  let totalTruckTrips = 0
+  let totalTruckMeters = 0
+  let shortageTrips = 0
+  let shortageMeters = 0
+
+  const rows: CrusherReconciliationRow[] = Array.from(buckets.entries()).map(([key, b]) => {
+    const crusherMeters = round2(b.crusherMeters)
+    const truckMeters = round2(b.truckMeters)
+    const diffTrips = b.crusherTrips - b.truckTrips
+    const diffMeters = round2(crusherMeters - truckMeters)
+
+    let status: ReconciliationStatus = 'matched'
+    if (diffTrips > 0) status = 'shortage'
+    else if (diffTrips < 0) status = 'surplus'
+    else if (Math.abs(diffMeters) > 0.01) status = 'cubic_diff'
+
+    totalCrusherTrips += b.crusherTrips
+    totalCrusherMeters += crusherMeters
+    totalTruckTrips += b.truckTrips
+    totalTruckMeters += truckMeters
+    if (diffTrips > 0) {
+      shortageTrips += diffTrips
+      shortageMeters += Math.max(0, diffMeters)
+    }
+
+    return {
+      key,
+      displayPlate: b.displayPlate,
+      ownerNames: Array.from(b.owners),
+      crusherTrips: b.crusherTrips,
+      crusherMeters,
+      truckTrips: b.truckTrips,
+      truckMeters,
+      diffTrips,
+      diffMeters,
+      status,
+      materialsSummary: Array.from(b.materials).join('، ') || '—',
+      locationsSummary: Array.from(b.locations).join('، ') || '—',
+    }
+  })
+
+  const statusOrder: Record<ReconciliationStatus, number> = {
+    shortage: 0,
+    cubic_diff: 1,
+    surplus: 2,
+    matched: 3,
+  }
+  rows.sort((a, b) => statusOrder[a.status] - statusOrder[b.status] || b.diffTrips - a.diffTrips)
+
+  return {
+    rows,
+    totalCrusherTrips,
+    totalCrusherMeters: round2(totalCrusherMeters),
+    totalTruckTrips,
+    totalTruckMeters: round2(totalTruckMeters),
+    shortageTrips,
+    shortageMeters: round2(shortageMeters),
+    diffMeters: round2(totalCrusherMeters - totalTruckMeters),
   }
 }

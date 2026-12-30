@@ -9,6 +9,7 @@ import {
   FileSpreadsheet,
   LayoutGrid,
   LogOut,
+  Mountain,
   RefreshCw,
   Settings,
   Truck,
@@ -28,6 +29,7 @@ interface NavItem {
 
 const QUICK_ITEMS: NavItem[] = [
   { to: '/truck-statements', label: 'أصحاب العجل', icon: Truck },
+  { to: '/crushers', label: 'الكسّارات', icon: Mountain },
   { to: '/trips', label: 'النقلات', icon: ClipboardList },
   { to: '/statement', label: 'كشف الحساب', icon: FileSpreadsheet },
   { to: '/parties', label: 'الجهات', icon: Users },

@@ -18,6 +18,11 @@ const OPERATIONAL_TABLES = [
   'truck_statement_custodies',
 ] as const
 
+const OPTIONAL_BACKUP_TABLES = [
+  'crusher_statements',
+  'crusher_statement_rows',
+] as const
+
 const VALID_SCOPES = new Set(['trips', 'payments', 'truck_statements', 'transactions'])
 
 function normalizeArabic(value: string): string {
@@ -102,8 +107,9 @@ Deno.serve(async (req: Request) => {
     }
 
     if (action === 'export_backup') {
+      const exportTables = [...OPERATIONAL_TABLES, ...OPTIONAL_BACKUP_TABLES]
       const results = await Promise.all([
-        ...OPERATIONAL_TABLES.map((t) =>
+        ...exportTables.map((t) =>
           supabaseAdmin.from(t).select('*').order('id', { ascending: true }),
         ),
         supabaseAdmin.from('company_settings').select('*').order('id', { ascending: true }),
@@ -116,12 +122,12 @@ Deno.serve(async (req: Request) => {
 
       const tables: Record<string, unknown[]> = {}
       const counts: Record<string, number> = {}
-      OPERATIONAL_TABLES.forEach((t, idx) => {
+      exportTables.forEach((t, idx) => {
         const rows = results[idx].data ?? []
         tables[t] = rows
         counts[t] = rows.length
       })
-      const companyRows = results[OPERATIONAL_TABLES.length].data ?? []
+      const companyRows = results[exportTables.length].data ?? []
       tables.company_settings = companyRows
       counts.company_settings = companyRows.length
 
@@ -159,6 +165,11 @@ Deno.serve(async (req: Request) => {
       for (const tbl of OPERATIONAL_TABLES) {
         if (!Array.isArray(tables[tbl])) {
           return jsonResponse({ error: `الجدول (${tbl}) مفقود أو تالف داخل ملف النسخة الاحتياطية.` }, 400)
+        }
+      }
+      for (const tbl of OPTIONAL_BACKUP_TABLES) {
+        if (tbl in tables && !Array.isArray(tables[tbl])) {
+          return jsonResponse({ error: `الجدول (${tbl}) تالف داخل ملف النسخة الاحتياطية.` }, 400)
         }
       }
 

@@ -6,6 +6,7 @@ import { useStore } from '../data/store'
 import { calcPartyBalance, calcTruckStatementSummary, getMonthTotals, round2 } from '../lib/calc'
 import { formatMoney, formatMonthLabel, getLatestMonth } from '../lib/format'
 import {
+  CrushersAppIcon,
   DatabaseAppIcon,
   PartiesAppIcon,
   PaymentsAppIcon,
@@ -308,6 +309,32 @@ export function Home() {
           })}
         </div>
       </section>
+
+      {/* Featured Crushers & Quarries Bar (Shortage / Theft Reconciliation) */}
+      <Link
+        to="/crushers"
+        className="group flex items-center justify-between gap-4 rounded-2xl bg-gradient-to-l from-emerald-50 via-teal-50/60 to-white border border-emerald-200 p-4 shadow-sm hover:shadow-md hover:border-emerald-300 transition-all"
+      >
+        <div className="flex items-center gap-3.5 min-w-0">
+          <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-emerald-600 via-teal-700 to-emerald-900 shadow-md flex items-center justify-center shrink-0">
+            <CrushersAppIcon className="w-7 h-7" />
+          </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h4 className="text-sm sm:text-base font-extrabold text-emerald-950 group-hover:text-emerald-800">
+                الكسّارات والمحاجر
+              </h4>
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-200">
+                مطابقة وكشف المسلبات
+              </span>
+            </div>
+            <p className="text-xs text-slate-600 truncate">
+              {data.crusherStatements.length} كشف محفوظ • كشف الكسّارة الأخضر ومطابقة كل عربية لكشف العجز
+            </p>
+          </div>
+        </div>
+        <ChevronLeft className="w-5 h-5 text-emerald-600 group-hover:-translate-x-1 transition-all shrink-0" />
+      </Link>
 
       {/* Bottom Utility Bars: Settings (+ Admin Database Management) */}
       <div className={isAdmin ? 'grid grid-cols-1 md:grid-cols-2 gap-3.5' : ''}>

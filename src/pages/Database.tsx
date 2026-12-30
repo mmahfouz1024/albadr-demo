@@ -50,6 +50,8 @@ const TABLE_LABELS: Record<string, string> = {
   truck_statements: 'كشوفات أصحاب العجل',
   truck_statement_rows: 'سطور كشوفات العجل',
   truck_statement_custodies: 'عُهد كشوفات العجل',
+  crusher_statements: 'كشوفات الكسّارات والمحاجر',
+  crusher_statement_rows: 'إيصالات الكسّارات والمحاجر',
   payments: 'الدفعات والعُهد',
   parties: 'الجهات والأرصدة',
   trucks: 'السيارات والتكعيب',

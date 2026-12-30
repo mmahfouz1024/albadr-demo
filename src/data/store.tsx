@@ -5,6 +5,8 @@ import type {
   AppData,
   Company,
   CreateUserInput,
+  CrusherStatement,
+  CrusherStatementRow,
   Material,
   Party,
   Payment,
@@ -29,6 +31,7 @@ const EMPTY_DATA: AppData = {
   trips: [],
   payments: [],
   truckStatements: [],
+  crusherStatements: [],
   profiles: [],
 }
 
@@ -110,6 +113,8 @@ interface StoreContextValue {
   deletePayment: (id: string) => Promise<void>
   saveTruckStatement: (stmt: Omit<TruckStatement, 'id' | 'statementNo'> & { id?: string; statementNo?: number }) => Promise<TruckStatement>
   deleteTruckStatement: (id: string) => Promise<void>
+  saveCrusherStatement: (stmt: Omit<CrusherStatement, 'id'> & { id?: string }) => Promise<CrusherStatement>
+  deleteCrusherStatement: (id: string) => Promise<void>
   createUser: (input: CreateUserInput) => Promise<UserProfile>
   updateUser: (input: UpdateUserInput) => Promise<UserProfile>
   deleteUser: (userId: string) => Promise<void>
@@ -137,6 +142,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         tripsRes,
         paymentsRes,
         stmtsRes,
+        crusherStmtsRes,
         profilesRes,
       ] = await Promise.all([
         supabase.from('company_settings').select('*').order('id', { ascending: true }).limit(1),
@@ -150,6 +156,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           .select('*, truck_statement_rows(*), truck_statement_custodies(*)')
           .order('statement_no', { ascending: false }),
         supabase
+          .from('crusher_statements')
+          .select('*, crusher_statement_rows(*)')
+          .order('period_to', { ascending: false })
+          .order('id', { ascending: false }),
+        supabase
           .from('profiles')
           .select('user_id, username, full_name, email, role, is_active')
           .order('created_at', { ascending: true }),
@@ -162,7 +173,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         trucksRes.error ||
         tripsRes.error ||
         paymentsRes.error ||
-        stmtsRes.error
+        stmtsRes.error ||
+        crusherStmtsRes.error
 
       if (firstErr) {
         throw new Error(translateDbError(firstErr))
@@ -242,6 +254,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           unit_price: number
           material_name: string
           location: string
+          crusher_party_id: number | null
         }>
         const custodiesRaw = (r.truck_statement_custodies ?? []) as Array<{
           id: number
@@ -264,6 +277,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             unitPrice: Number(row.unit_price) || 0,
             materialName: row.material_name,
             location: row.location,
+            crusherPartyId: row.crusher_party_id !== null && row.crusher_party_id !== undefined ? String(row.crusher_party_id) : undefined,
           }))
 
         const custodies: TruckStatementCustody[] = custodiesRaw
@@ -297,6 +311,56 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         }
       })
 
+      const crusherStatements: CrusherStatement[] = (crusherStmtsRes.data ?? []).map((r) => {
+        const rowsRaw = (r.crusher_statement_rows ?? []) as Array<{
+          id: number
+          sort_order: number
+          serial_no: string | null
+          receipt_date: string
+          receipt_no: string | null
+          account_name: string | null
+          truck_id: number | null
+          tractor_plate: string
+          trailer_plate: string | null
+          cubic: number
+          material_name: string
+        }>
+        const rows: CrusherStatementRow[] = rowsRaw
+          .sort((a, b) => a.sort_order - b.sort_order || a.id - b.id)
+          .map((row) => ({
+            id: String(row.id),
+            sortOrder: row.sort_order,
+            serialNo: row.serial_no ?? undefined,
+            receiptDate: row.receipt_date,
+            receiptNo: row.receipt_no ?? undefined,
+            accountName: row.account_name ?? undefined,
+            truckId: row.truck_id !== null ? String(row.truck_id) : undefined,
+            tractorPlate: row.tractor_plate,
+            trailerPlate: row.trailer_plate ?? undefined,
+            cubic: Number(row.cubic) || 0,
+            materialName: row.material_name,
+          }))
+
+        const rawPrices = (r.material_prices ?? {}) as Record<string, unknown>
+        const materialPrices: Record<string, number> = {}
+        for (const [k, v] of Object.entries(rawPrices)) {
+          materialPrices[k] = Number(v) || 0
+        }
+
+        return {
+          id: String(r.id),
+          partyId: String(r.party_id),
+          periodFrom: r.period_from,
+          periodTo: r.period_to,
+          previousBalance: Number(r.previous_balance) || 0,
+          paymentAmount: Number(r.payment_amount) || 0,
+          materialPrices,
+          status: r.status as CrusherStatement['status'],
+          notes: r.notes ?? undefined,
+          rows,
+        }
+      })
+
       const profiles: UserProfile[] = (profilesRes.data ?? []).map((p) => ({
         userId: p.user_id,
         username: p.username ?? undefined,
@@ -314,6 +378,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         trips,
         payments,
         truckStatements,
+        crusherStatements,
         profiles,
       })
     } catch (e) {
@@ -696,6 +761,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         unit_price: r.unitPrice,
         material_name: r.materialName,
         location: r.location,
+        crusher_party_id: r.crusherPartyId && isDbId(r.crusherPartyId) ? Number(r.crusherPartyId) : null,
       }))
       const { data: insRows, error: rowsErr } = await supabase
         .from('truck_statement_rows')
@@ -718,6 +784,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         unitPrice: Number(row.unit_price) || 0,
         materialName: row.material_name,
         location: row.location,
+        crusherPartyId: row.crusher_party_id !== null && row.crusher_party_id !== undefined ? String(row.crusher_party_id) : undefined,
       }))
     }
 
@@ -788,6 +855,138 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setData((prev) => ({
       ...prev,
       truckStatements: prev.truckStatements.filter((s) => s.id !== id),
+    }))
+  }
+
+  const saveCrusherStatement = async (
+    stmt: Omit<CrusherStatement, 'id'> & { id?: string },
+  ): Promise<CrusherStatement> => {
+    setError(null)
+    const headerPayload = {
+      party_id: Number(stmt.partyId),
+      period_from: stmt.periodFrom,
+      period_to: stmt.periodTo,
+      previous_balance: stmt.previousBalance,
+      payment_amount: stmt.paymentAmount,
+      material_prices: stmt.materialPrices,
+      status: stmt.status,
+      notes: stmt.notes?.trim() || null,
+    }
+
+    let statementId: number
+    if (isDbId(stmt.id)) {
+      const { data: updated, error: err } = await supabase
+        .from('crusher_statements')
+        .update(headerPayload)
+        .eq('id', Number(stmt.id))
+        .select('id')
+        .single()
+      if (err || !updated) {
+        const msg = translateDbError(err ?? { message: 'تعذر تحديث كشف الكسّارة.' })
+        setError(msg)
+        throw new Error(msg)
+      }
+      statementId = updated.id
+      const { error: delErr } = await supabase
+        .from('crusher_statement_rows')
+        .delete()
+        .eq('statement_id', statementId)
+      if (delErr) {
+        const msg = translateDbError(delErr)
+        setError(msg)
+        throw new Error(msg)
+      }
+    } else {
+      const { data: inserted, error: err } = await supabase
+        .from('crusher_statements')
+        .insert(headerPayload)
+        .select('id')
+        .single()
+      if (err || !inserted) {
+        const msg = translateDbError(err ?? { message: 'تعذر حفظ كشف الكسّارة.' })
+        setError(msg)
+        throw new Error(msg)
+      }
+      statementId = inserted.id
+    }
+
+    let savedRows: CrusherStatementRow[] = []
+    if (stmt.rows.length > 0) {
+      const rowsPayload = stmt.rows.map((r, idx) => ({
+        statement_id: statementId,
+        sort_order: idx + 1,
+        serial_no: r.serialNo?.trim() || null,
+        receipt_date: r.receiptDate,
+        receipt_no: r.receiptNo?.trim() || null,
+        account_name: r.accountName?.trim() || null,
+        truck_id: r.truckId && isDbId(r.truckId) ? Number(r.truckId) : null,
+        tractor_plate: r.tractorPlate,
+        trailer_plate: r.trailerPlate?.trim() || null,
+        cubic: r.cubic,
+        material_name: r.materialName,
+      }))
+      const { data: insRows, error: rowsErr } = await supabase
+        .from('crusher_statement_rows')
+        .insert(rowsPayload)
+        .select()
+      if (rowsErr) {
+        const msg = translateDbError(rowsErr)
+        setError(msg)
+        throw new Error(msg)
+      }
+      savedRows = (insRows ?? []).map((row) => ({
+        id: String(row.id),
+        sortOrder: row.sort_order,
+        serialNo: row.serial_no ?? undefined,
+        receiptDate: row.receipt_date,
+        receiptNo: row.receipt_no ?? undefined,
+        accountName: row.account_name ?? undefined,
+        truckId: row.truck_id !== null ? String(row.truck_id) : undefined,
+        tractorPlate: row.tractor_plate,
+        trailerPlate: row.trailer_plate ?? undefined,
+        cubic: Number(row.cubic) || 0,
+        materialName: row.material_name,
+      }))
+    }
+
+    const full: CrusherStatement = {
+      id: String(statementId),
+      partyId: stmt.partyId,
+      periodFrom: stmt.periodFrom,
+      periodTo: stmt.periodTo,
+      previousBalance: stmt.previousBalance,
+      paymentAmount: stmt.paymentAmount,
+      materialPrices: stmt.materialPrices,
+      status: stmt.status,
+      notes: stmt.notes?.trim() || undefined,
+      rows: savedRows.sort((a, b) => a.sortOrder - b.sortOrder),
+    }
+
+    setData((prev) => {
+      const idx = prev.crusherStatements.findIndex((s) => s.id === full.id)
+      const next =
+        idx === -1
+          ? [full, ...prev.crusherStatements]
+          : prev.crusherStatements.map((s) => (s.id === full.id ? full : s))
+      return {
+        ...prev,
+        crusherStatements: next.sort((a, b) => b.periodTo.localeCompare(a.periodTo)),
+      }
+    })
+    return full
+  }
+
+  const deleteCrusherStatement = async (id: string) => {
+    setError(null)
+    const { error: err } = await supabase.from('crusher_statements').delete().eq('id', Number(id))
+    if (err) {
+      const msg = translateDbError(err)
+      setError(msg)
+      throw new Error(msg)
+    }
+    setData((prev) => ({
+      ...prev,
+      crusherStatements: prev.crusherStatements.filter((s) => s.id !== id),
     }))
   }
 
@@ -880,6 +1079,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         deletePayment,
         saveTruckStatement,
         deleteTruckStatement,
+        saveCrusherStatement,
+        deleteCrusherStatement,
         createUser,
         updateUser,
         deleteUser,
