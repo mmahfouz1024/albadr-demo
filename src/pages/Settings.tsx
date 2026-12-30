@@ -1,7 +1,19 @@
 import React, { useMemo, useState } from 'react'
-import { Lock, Pencil, Plus, ShieldCheck, Trash2 } from 'lucide-react'
+import {
+  Eye,
+  EyeOff,
+  Lock,
+  Pencil,
+  Plus,
+  ShieldCheck,
+  Trash2,
+  UserCheck,
+  UserPlus,
+  UserX,
+} from 'lucide-react'
+import { useAuth } from '../data/auth'
 import { useStore } from '../data/store'
-import type { Material, Truck } from '../types'
+import type { Material, Truck, UserProfile, UserRole } from '../types'
 import { makeId } from '../lib/format'
 import { Modal } from '../components/Modal'
 import { ConfirmDialog } from '../components/ConfirmDialog'
@@ -20,20 +32,48 @@ interface MaterialFormState {
   name: string
 }
 
-const ROLE_LABELS: Record<string, string> = {
+interface UserFormState {
+  userId?: string
+  username: string
+  fullName: string
+  password: string
+  role: UserRole
+  isActive: boolean
+}
+
+const ROLE_LABELS: Record<UserRole, string> = {
   admin: 'مدير النظام',
   accountant: 'محاسب',
   viewer: 'مشاهد فقط',
 }
 
+const ROLE_BADGE_CLASSES: Record<UserRole, string> = {
+  admin: 'bg-indigo-50 text-indigo-800 border border-indigo-200/70',
+  accountant: 'bg-blue-50 text-brand-900 border border-blue-200/70',
+  viewer: 'bg-slate-100 text-slate-700 border border-slate-200',
+}
+
+const ROLE_DESCRIPTIONS: Record<UserRole, string> = {
+  admin: 'كامل الصلاحيات + إدارة المستخدمين والصلاحيات',
+  accountant: 'إضافة وتعديل وحذف النقلات والدفعات والكشوفات والسيارات',
+  viewer: 'عرض وطباعة جميع التقارير والكشوفات فقط بدون تعديل',
+}
+
 export function Settings() {
+  const { profile, refreshProfile } = useAuth()
   const {
     data,
     upsertTruck,
     deleteTruck,
     upsertMaterial,
     deleteMaterial,
+    createUser,
+    updateUser,
+    deleteUser,
   } = useStore()
+
+  const isAdmin = profile?.role === 'admin'
+  const canWrite = profile?.role !== 'viewer'
 
   const [truckModal, setTruckModal] = useState(false)
   const [truckForm, setTruckForm] = useState<TruckFormState | null>(null)
@@ -42,6 +82,15 @@ export function Settings() {
   const [materialModal, setMaterialModal] = useState(false)
   const [materialForm, setMaterialForm] = useState<MaterialFormState | null>(null)
   const [deleteMaterialTarget, setDeleteMaterialTarget] = useState<Material | null>(null)
+
+  const [userModal, setUserModal] = useState(false)
+  const [userForm, setUserForm] = useState<UserFormState | null>(null)
+  const [showPassword, setShowPassword] = useState(false)
+  const [savingUser, setSavingUser] = useState(false)
+  const [userError, setUserError] = useState<string | null>(null)
+  const [togglingUserId, setTogglingUserId] = useState<string | null>(null)
+  const [deleteUserTarget, setDeleteUserTarget] = useState<UserProfile | null>(null)
+  const [userActionError, setUserActionError] = useState<string | null>(null)
 
   const owners = useMemo(
     () => data.parties.filter((p) => p.type === 'truck_owner' || p.type === 'supplier'),
@@ -83,6 +132,89 @@ export function Settings() {
       // store surfaces error
     }
   }
+
+  const openCreateUser = () => {
+    setUserError(null)
+    setShowPassword(false)
+    setUserForm({
+      username: '',
+      fullName: '',
+      password: '',
+      role: 'accountant',
+      isActive: true,
+    })
+    setUserModal(true)
+  }
+
+  const openEditUser = (u: UserProfile) => {
+    setUserError(null)
+    setShowPassword(false)
+    setUserForm({
+      userId: u.userId,
+      username: u.username ?? '',
+      fullName: u.fullName,
+      password: '',
+      role: u.role,
+      isActive: u.isActive,
+    })
+    setUserModal(true)
+  }
+
+  const handleSaveUser = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!userForm) return
+    setUserError(null)
+    setSavingUser(true)
+    try {
+      const normalizedUsername = userForm.username.trim().toLowerCase()
+      const trimmedName = userForm.fullName.trim()
+      if (userForm.userId) {
+        await updateUser({
+          userId: userForm.userId,
+          username: normalizedUsername,
+          fullName: trimmedName,
+          password: userForm.password || undefined,
+          role: userForm.role,
+          isActive: userForm.isActive,
+        })
+        if (userForm.userId === profile?.userId) {
+          await refreshProfile()
+        }
+      } else {
+        await createUser({
+          username: normalizedUsername,
+          fullName: trimmedName,
+          password: userForm.password,
+          role: userForm.role,
+          isActive: userForm.isActive,
+        })
+      }
+      setUserModal(false)
+      setUserForm(null)
+    } catch (err) {
+      setUserError(err instanceof Error ? err.message : 'تعذر حفظ بيانات المستخدم.')
+    } finally {
+      setSavingUser(false)
+    }
+  }
+
+  const handleToggleUserActive = async (u: UserProfile) => {
+    setUserActionError(null)
+    setTogglingUserId(u.userId)
+    try {
+      await updateUser({
+        userId: u.userId,
+        isActive: !u.isActive,
+      })
+    } catch (err) {
+      setUserActionError(err instanceof Error ? err.message : 'تعذر تغيير حالة الحساب.')
+    } finally {
+      setTogglingUserId(null)
+    }
+  }
+
+  const isEditingSelf = Boolean(userForm?.userId && userForm.userId === profile?.userId)
+  const isEditingPrimaryAdmin = Boolean(userForm?.userId && userForm.username === 'admin')
 
   return (
     <div className="space-y-5">
@@ -140,23 +272,25 @@ export function Settings() {
               عند اختيار السيارة يتم ملء الباور والمقطورة والتكعيب تلقائياً
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              setTruckForm({
-                plate: '',
-                trailerPlate: '',
-                driverName: '',
-                capacityM3: '',
-                supplierId: owners[0]?.id ?? '',
-              })
-              setTruckModal(true)
-            }}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-brand-900 text-white text-xs sm:text-sm font-bold hover:bg-brand-800 shrink-0"
-          >
-            <Plus className="w-4 h-4" />
-            إضافة سيارة
-          </button>
+          {canWrite && (
+            <button
+              type="button"
+              onClick={() => {
+                setTruckForm({
+                  plate: '',
+                  trailerPlate: '',
+                  driverName: '',
+                  capacityM3: '',
+                  supplierId: owners[0]?.id ?? '',
+                })
+                setTruckModal(true)
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-brand-900 text-white text-xs sm:text-sm font-bold hover:bg-brand-800 shrink-0"
+            >
+              <Plus className="w-4 h-4" />
+              إضافة سيارة
+            </button>
+          )}
         </div>
         {/* Mobile Truck Cards (< md) */}
         <div className="md:hidden divide-y divide-slate-100">
@@ -182,32 +316,34 @@ export function Settings() {
                     </div>
                   )}
                 </div>
-                <div className="flex items-center gap-1 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTruckForm({
-                        id: tr.id,
-                        plate: tr.plate,
-                        trailerPlate: tr.trailerPlate ?? '',
-                        driverName: tr.driverName ?? '',
-                        capacityM3: String(tr.capacityM3),
-                        supplierId: tr.supplierId ?? '',
-                      })
-                      setTruckModal(true)
-                    }}
-                    className="p-1.5 rounded-lg text-slate-500 hover:text-brand-800 bg-slate-50"
-                  >
-                    <Pencil className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setDeleteTruckTarget(tr)}
-                    className="p-1.5 rounded-lg text-slate-500 hover:text-rose-700 bg-slate-50"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
+                {canWrite && (
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTruckForm({
+                          id: tr.id,
+                          plate: tr.plate,
+                          trailerPlate: tr.trailerPlate ?? '',
+                          driverName: tr.driverName ?? '',
+                          capacityM3: String(tr.capacityM3),
+                          supplierId: tr.supplierId ?? '',
+                        })
+                        setTruckModal(true)
+                      }}
+                      className="p-1.5 rounded-lg text-slate-500 hover:text-brand-800 bg-slate-50"
+                    >
+                      <Pencil className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDeleteTruckTarget(tr)}
+                      className="p-1.5 rounded-lg text-slate-500 hover:text-rose-700 bg-slate-50"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
           ))}
@@ -224,7 +360,9 @@ export function Settings() {
                 <th className="py-2.5 px-3 text-right font-bold whitespace-nowrap">
                   صاحب العجل / المورد
                 </th>
-                <th className="py-2.5 px-3 text-center font-bold whitespace-nowrap">إجراءات</th>
+                {canWrite && (
+                  <th className="py-2.5 px-3 text-center font-bold whitespace-nowrap">إجراءات</th>
+                )}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -239,34 +377,36 @@ export function Settings() {
                   <td className="py-2 px-3 whitespace-nowrap">
                     {tr.supplierId ? (ownerMap.get(tr.supplierId) ?? '—') : '—'}
                   </td>
-                  <td className="py-2 px-3 whitespace-nowrap">
-                    <div className="flex items-center justify-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setTruckForm({
-                            id: tr.id,
-                            plate: tr.plate,
-                            trailerPlate: tr.trailerPlate ?? '',
-                            driverName: tr.driverName ?? '',
-                            capacityM3: String(tr.capacityM3),
-                            supplierId: tr.supplierId ?? '',
-                          })
-                          setTruckModal(true)
-                        }}
-                        className="p-1.5 rounded-lg text-slate-500 hover:text-brand-800 hover:bg-blue-50"
-                      >
-                        <Pencil className="w-4 h-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setDeleteTruckTarget(tr)}
-                        className="p-1.5 rounded-lg text-slate-500 hover:text-rose-700 hover:bg-rose-50"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </td>
+                  {canWrite && (
+                    <td className="py-2 px-3 whitespace-nowrap">
+                      <div className="flex items-center justify-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTruckForm({
+                              id: tr.id,
+                              plate: tr.plate,
+                              trailerPlate: tr.trailerPlate ?? '',
+                              driverName: tr.driverName ?? '',
+                              capacityM3: String(tr.capacityM3),
+                              supplierId: tr.supplierId ?? '',
+                            })
+                            setTruckModal(true)
+                          }}
+                          className="p-1.5 rounded-lg text-slate-500 hover:text-brand-800 hover:bg-blue-50"
+                        >
+                          <Pencil className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeleteTruckTarget(tr)}
+                          className="p-1.5 rounded-lg text-slate-500 hover:text-rose-700 hover:bg-rose-50"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
@@ -280,17 +420,19 @@ export function Settings() {
           <h3 className="text-base font-bold text-slate-900">
             أنواع الخامات والأصناف ({data.materials.length})
           </h3>
-          <button
-            type="button"
-            onClick={() => {
-              setMaterialForm({ name: '' })
-              setMaterialModal(true)
-            }}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-brand-900 text-white text-xs sm:text-sm font-bold hover:bg-brand-800 shrink-0"
-          >
-            <Plus className="w-4 h-4" />
-            إضافة صنف
-          </button>
+          {canWrite && (
+            <button
+              type="button"
+              onClick={() => {
+                setMaterialForm({ name: '' })
+                setMaterialModal(true)
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-brand-900 text-white text-xs sm:text-sm font-bold hover:bg-brand-800 shrink-0"
+            >
+              <Plus className="w-4 h-4" />
+              إضافة صنف
+            </button>
+          )}
         </div>
         <div className="p-4 flex flex-wrap gap-2.5">
           {data.materials.map((m) => (
@@ -300,70 +442,153 @@ export function Settings() {
             >
               <span className="font-bold text-slate-800">{m.name}</span>
               <span className="text-xs text-slate-400">({m.unit})</span>
-              <button
-                type="button"
-                onClick={() => {
-                  setMaterialForm({ id: m.id, name: m.name })
-                  setMaterialModal(true)
-                }}
-                className="p-1 text-slate-400 hover:text-brand-800"
-                title="تعديل"
-              >
-                <Pencil className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setDeleteMaterialTarget(m)}
-                className="p-1 text-slate-400 hover:text-rose-700"
-                title="حذف"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
+              {canWrite && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMaterialForm({ id: m.id, name: m.name })
+                      setMaterialModal(true)
+                    }}
+                    className="p-1 text-slate-400 hover:text-brand-800"
+                    title="تعديل"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDeleteMaterialTarget(m)}
+                    className="p-1 text-slate-400 hover:text-rose-700"
+                    title="حذف"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </>
+              )}
             </div>
           ))}
         </div>
       </div>
 
-      {/* Authorized Users (read-only from public.profiles) */}
+      {/* User Management & Permissions */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-        <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 flex items-center gap-2">
-          <ShieldCheck className="w-5 h-5 text-emerald-600" />
-          <div>
-            <h3 className="text-base font-bold text-slate-900">
-              المستخدمون المصرح لهم ({data.profiles.length})
-            </h3>
-            <p className="text-xs text-slate-500">
-              إدارة إضافة أو إيقاف الحسابات تتم من لوحة Supabase Auth للحفاظ على الأمان
-            </p>
+        <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-3 flex-wrap">
+          <div className="flex items-center gap-2.5">
+            <ShieldCheck className="w-5 h-5 text-emerald-600 shrink-0" />
+            <div>
+              <h3 className="text-base font-bold text-slate-900">
+                إدارة المستخدمين والصلاحيات ({data.profiles.length})
+              </h3>
+              <p className="text-xs text-slate-500">
+                {isAdmin
+                  ? 'إضافة وتعديل وإيقاف وحذف حسابات المستخدمين وتحديد صلاحية كل مستخدم'
+                  : 'إدارة حسابات المستخدمين متاحة لمدير النظام فقط'}
+              </p>
+            </div>
           </div>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={openCreateUser}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-brand-900 text-white text-xs sm:text-sm font-bold hover:bg-brand-800 shrink-0"
+            >
+              <UserPlus className="w-4 h-4" />
+              إضافة مستخدم
+            </button>
+          )}
         </div>
+
+        {userActionError && (
+          <div className="mx-4 mt-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs sm:text-sm font-semibold px-3.5 py-2.5">
+            {userActionError}
+          </div>
+        )}
+
         {/* Mobile User Cards (< md) */}
         <div className="md:hidden divide-y divide-slate-100">
-          {data.profiles.map((u) => (
-            <div key={u.userId} className="p-3.5 space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-extrabold text-brand-900 text-sm tabular-nums" dir="ltr">
-                  {u.username ?? '—'}
-                </span>
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-50 text-brand-900">
-                    {ROLE_LABELS[u.role] ?? u.role}
-                  </span>
-                  <span
-                    className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                      u.isActive ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
-                    }`}
-                  >
-                    {u.isActive ? 'نشط' : 'موقوف'}
-                  </span>
+          {data.profiles.map((u) => {
+            const isSelf = u.userId === profile?.userId
+            const isPrimaryAdmin = u.username === 'admin'
+            const isLocked = isSelf || isPrimaryAdmin
+            const lockReason = isSelf
+              ? 'لا يمكن إيقاف أو حذف حسابك الحالي'
+              : 'لا يمكن إيقاف أو حذف حساب المدير الرئيسي'
+            return (
+              <div key={u.userId} className="p-3.5 space-y-2">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="font-extrabold text-brand-900 text-sm tabular-nums" dir="ltr">
+                        {u.username ?? '—'}
+                      </span>
+                      {isSelf && (
+                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800">
+                          أنت
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-sm font-bold text-slate-800 mt-0.5">{u.fullName}</div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
+                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${ROLE_BADGE_CLASSES[u.role]}`}>
+                      {ROLE_LABELS[u.role]}
+                    </span>
+                    <span
+                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                        u.isActive ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
+                      }`}
+                    >
+                      {u.isActive ? 'نشط' : 'موقوف'}
+                    </span>
+                  </div>
                 </div>
+                {isAdmin && (
+                  <div className="flex items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => openEditUser(u)}
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg bg-slate-50 hover:bg-blue-50 text-slate-700 hover:text-brand-800 border border-slate-200 text-xs font-bold"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                      تعديل
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isLocked || togglingUserId === u.userId}
+                      onClick={() => handleToggleUserActive(u)}
+                      title={isLocked ? lockReason : u.isActive ? 'إيقاف الحساب' : 'تفعيل الحساب'}
+                      className={`flex-1 inline-flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg border text-xs font-bold disabled:opacity-40 disabled:cursor-not-allowed ${
+                        u.isActive
+                          ? 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200'
+                          : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200'
+                      }`}
+                    >
+                      {u.isActive ? (
+                        <>
+                          <UserX className="w-3.5 h-3.5" />
+                          {togglingUserId === u.userId ? '...' : 'إيقاف'}
+                        </>
+                      ) : (
+                        <>
+                          <UserCheck className="w-3.5 h-3.5" />
+                          {togglingUserId === u.userId ? '...' : 'تفعيل'}
+                        </>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isLocked}
+                      onClick={() => setDeleteUserTarget(u)}
+                      title={isLocked ? lockReason : 'حذف المستخدم'}
+                      className="inline-flex items-center justify-center p-1.5 rounded-lg bg-slate-50 hover:bg-rose-50 text-slate-500 hover:text-rose-700 border border-slate-200 disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
               </div>
-              <div className="text-sm font-bold text-slate-800">{u.fullName}</div>
-              <div className="text-xs text-slate-500 tabular-nums" dir="ltr">
-                {u.email}
-              </div>
-            </div>
-          ))}
+            )
+          })}
         </div>
 
         <div className="hidden md:block overflow-x-auto">
@@ -372,37 +597,93 @@ export function Settings() {
               <tr>
                 <th className="py-2.5 px-3 text-right font-bold">اسم المستخدم</th>
                 <th className="py-2.5 px-3 text-right font-bold">الاسم</th>
-                <th className="py-2.5 px-3 text-right font-bold">البريد الإلكتروني</th>
                 <th className="py-2.5 px-3 text-right font-bold">الصلاحية</th>
                 <th className="py-2.5 px-3 text-right font-bold">الحالة</th>
+                {isAdmin && (
+                  <th className="py-2.5 px-3 text-center font-bold whitespace-nowrap">إجراءات</th>
+                )}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {data.profiles.map((u) => (
-                <tr key={u.userId}>
-                  <td className="py-2.5 px-3 font-extrabold text-brand-900 tabular-nums" dir="ltr">
-                    {u.username ?? '—'}
-                  </td>
-                  <td className="py-2.5 px-3 font-bold text-slate-800">{u.fullName}</td>
-                  <td className="py-2.5 px-3 text-slate-600 tabular-nums" dir="ltr">
-                    {u.email}
-                  </td>
-                  <td className="py-2.5 px-3">
-                    <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-blue-50 text-brand-900">
-                      {ROLE_LABELS[u.role] ?? u.role}
-                    </span>
-                  </td>
-                  <td className="py-2.5 px-3">
-                    <span
-                      className={`text-xs font-bold px-2 py-0.5 rounded-full ${
-                        u.isActive ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
-                      }`}
-                    >
-                      {u.isActive ? 'نشط' : 'موقوف'}
-                    </span>
-                  </td>
-                </tr>
-              ))}
+              {data.profiles.map((u) => {
+                const isSelf = u.userId === profile?.userId
+                const isPrimaryAdmin = u.username === 'admin'
+                const isLocked = isSelf || isPrimaryAdmin
+                const lockReason = isSelf
+                  ? 'لا يمكن إيقاف أو حذف حسابك الحالي'
+                  : 'لا يمكن إيقاف أو حذف حساب المدير الرئيسي'
+                return (
+                  <tr key={u.userId} className="hover:bg-slate-50">
+                    <td className="py-2.5 px-3 whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1.5">
+                        <span className="font-extrabold text-brand-900 tabular-nums" dir="ltr">
+                          {u.username ?? '—'}
+                        </span>
+                        {isSelf && (
+                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800">
+                            أنت
+                          </span>
+                        )}
+                      </div>
+                    </td>
+                    <td className="py-2.5 px-3 font-bold text-slate-800">{u.fullName}</td>
+                    <td className="py-2.5 px-3 whitespace-nowrap">
+                      <span className={`text-xs font-bold px-2.5 py-0.5 rounded-full ${ROLE_BADGE_CLASSES[u.role]}`}>
+                        {ROLE_LABELS[u.role]}
+                      </span>
+                    </td>
+                    <td className="py-2.5 px-3 whitespace-nowrap">
+                      <span
+                        className={`text-xs font-bold px-2.5 py-0.5 rounded-full ${
+                          u.isActive ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
+                        }`}
+                      >
+                        {u.isActive ? 'نشط' : 'موقوف'}
+                      </span>
+                    </td>
+                    {isAdmin && (
+                      <td className="py-2.5 px-3 whitespace-nowrap">
+                        <div className="flex items-center justify-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => openEditUser(u)}
+                            title="تعديل المستخدم"
+                            className="p-1.5 rounded-lg text-slate-500 hover:text-brand-800 hover:bg-blue-50"
+                          >
+                            <Pencil className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isLocked || togglingUserId === u.userId}
+                            onClick={() => handleToggleUserActive(u)}
+                            title={isLocked ? lockReason : u.isActive ? 'إيقاف الحساب' : 'تفعيل الحساب'}
+                            className={`p-1.5 rounded-lg disabled:opacity-35 disabled:cursor-not-allowed ${
+                              u.isActive
+                                ? 'text-amber-600 hover:text-amber-800 hover:bg-amber-50'
+                                : 'text-emerald-600 hover:text-emerald-800 hover:bg-emerald-50'
+                            }`}
+                          >
+                            {u.isActive ? (
+                              <UserX className="w-4 h-4" />
+                            ) : (
+                              <UserCheck className="w-4 h-4" />
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isLocked}
+                            onClick={() => setDeleteUserTarget(u)}
+                            title={isLocked ? lockReason : 'حذف المستخدم'}
+                            className="p-1.5 rounded-lg text-slate-500 hover:text-rose-700 hover:bg-rose-50 disabled:opacity-35 disabled:cursor-not-allowed"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </td>
+                    )}
+                  </tr>
+                )
+              })}
             </tbody>
           </table>
         </div>
@@ -549,6 +830,171 @@ export function Settings() {
         )}
       </Modal>
 
+      {/* User Modal */}
+      <Modal
+        open={userModal && userForm !== null}
+        title={userForm?.userId ? 'تعديل بيانات المستخدم' : 'إضافة مستخدم جديد'}
+        onClose={() => {
+          if (savingUser) return
+          setUserModal(false)
+          setUserForm(null)
+          setUserError(null)
+        }}
+        maxWidthClass="max-w-lg"
+      >
+        {userForm && (
+          <form onSubmit={handleSaveUser} className="space-y-3.5">
+            {userError && (
+              <div className="rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs sm:text-sm font-semibold px-3.5 py-2.5">
+                {userError}
+              </div>
+            )}
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">الاسم الكامل *</label>
+              <input
+                type="text"
+                required
+                minLength={2}
+                value={userForm.fullName}
+                onChange={(e) => setUserForm({ ...userForm, fullName: e.target.value })}
+                placeholder="مثال: أحمد محمد"
+                className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-brand-500 focus:outline-none"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">اسم المستخدم *</label>
+                <input
+                  type="text"
+                  required
+                  dir="ltr"
+                  disabled={isEditingPrimaryAdmin}
+                  value={userForm.username}
+                  onChange={(e) => setUserForm({ ...userForm, username: e.target.value })}
+                  placeholder="ahmed.ali"
+                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm text-left tabular-nums disabled:bg-slate-100 disabled:text-slate-500 focus:ring-2 focus:ring-brand-500 focus:outline-none"
+                />
+                <p className="text-[11px] text-slate-400 mt-1">
+                  {isEditingPrimaryAdmin
+                    ? 'لا يمكن تغيير اسم المدير الرئيسي (admin)'
+                    : 'حروف إنجليزية صغيرة أو أرقام أو (._-)'}
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  {userForm.userId ? 'كلمة مرور جديدة (اختياري)' : 'كلمة المرور *'}
+                </label>
+                <div className="relative">
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    required={!userForm.userId}
+                    minLength={6}
+                    dir="ltr"
+                    value={userForm.password}
+                    onChange={(e) => setUserForm({ ...userForm, password: e.target.value })}
+                    placeholder={userForm.userId ? 'اتركها فارغة بدون تغيير' : '6 أحرف على الأقل'}
+                    className="w-full border border-slate-300 rounded-lg pl-9 pr-3 py-2 text-sm text-left focus:ring-2 focus:ring-brand-500 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    className="absolute left-2.5 top-2.5 text-slate-400 hover:text-slate-700"
+                    title={showPassword ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'}
+                    aria-label={showPassword ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'}
+                  >
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1.5">الصلاحية *</label>
+              <div className="grid grid-cols-1 gap-2">
+                {(['admin', 'accountant', 'viewer'] as UserRole[]).map((roleOption) => {
+                  const selected = userForm.role === roleOption
+                  return (
+                    <label
+                      key={roleOption}
+                      className={`flex items-start gap-2.5 rounded-xl border p-2.5 transition-colors ${
+                        isEditingSelf ? 'cursor-not-allowed opacity-70' : 'cursor-pointer'
+                      } ${
+                        selected
+                          ? 'border-brand-600 bg-blue-50/70'
+                          : 'border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="user-role"
+                        value={roleOption}
+                        disabled={isEditingSelf}
+                        checked={selected}
+                        onChange={() => setUserForm({ ...userForm, role: roleOption })}
+                        className="mt-0.5 accent-brand-900"
+                      />
+                      <div className="min-w-0">
+                        <div className="text-xs sm:text-sm font-bold text-slate-900">
+                          {ROLE_LABELS[roleOption]}
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          {ROLE_DESCRIPTIONS[roleOption]}
+                        </div>
+                      </div>
+                    </label>
+                  )
+                })}
+              </div>
+              {isEditingSelf && (
+                <p className="text-[11px] text-amber-700 mt-1">
+                  لا يمكن تخفيض صلاحية حسابك الحالي لحماية النظام من فقدان الإدارة.
+                </p>
+              )}
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">حالة الحساب</label>
+              <select
+                value={userForm.isActive ? 'active' : 'suspended'}
+                disabled={isEditingSelf}
+                onChange={(e) =>
+                  setUserForm({ ...userForm, isActive: e.target.value === 'active' })
+                }
+                className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white disabled:bg-slate-100 disabled:text-slate-500 focus:ring-2 focus:ring-brand-500 focus:outline-none"
+              >
+                <option value="active">نشط (يمكنه تسجيل الدخول)</option>
+                <option value="suspended">موقوف (ممنوع من الدخول)</option>
+              </select>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={savingUser}
+                onClick={() => {
+                  setUserModal(false)
+                  setUserForm(null)
+                  setUserError(null)
+                }}
+                className="px-4 py-2 rounded-xl text-sm font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 disabled:opacity-50"
+              >
+                إلغاء
+              </button>
+              <button
+                type="submit"
+                disabled={savingUser}
+                className="px-5 py-2 rounded-xl text-sm font-bold text-white bg-brand-900 hover:bg-brand-800 disabled:opacity-60"
+              >
+                {savingUser ? 'جاري الحفظ...' : userForm.userId ? 'حفظ التعديلات' : 'إضافة المستخدم'}
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
+
       <ConfirmDialog
         open={deleteTruckTarget !== null}
         title="حذف سيارة"
@@ -575,6 +1021,27 @@ export function Settings() {
           if (deleteMaterialTarget) deleteMaterial(deleteMaterialTarget.id).catch(() => {})
         }}
         onCancel={() => setDeleteMaterialTarget(null)}
+      />
+
+      <ConfirmDialog
+        open={deleteUserTarget !== null}
+        title="حذف مستخدم"
+        message={
+          deleteUserTarget
+            ? `هل أنت متأكد من حذف المستخدم "${deleteUserTarget.fullName}" (${deleteUserTarget.username ?? deleteUserTarget.email}) نهائياً؟`
+            : ''
+        }
+        confirmLabel="حذف نهائي"
+        danger
+        onConfirm={() => {
+          if (deleteUserTarget) {
+            setUserActionError(null)
+            deleteUser(deleteUserTarget.userId).catch((err) => {
+              setUserActionError(err instanceof Error ? err.message : 'تعذر حذف المستخدم.')
+            })
+          }
+        }}
+        onCancel={() => setDeleteUserTarget(null)}
       />
     </div>
   )

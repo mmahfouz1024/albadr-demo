@@ -4,6 +4,7 @@ import { round2 } from '../lib/calc'
 import type {
   AppData,
   Company,
+  CreateUserInput,
   Material,
   Party,
   Payment,
@@ -12,6 +13,7 @@ import type {
   TruckStatement,
   TruckStatementCustody,
   TruckStatementRow,
+  UpdateUserInput,
   UserProfile,
 } from '../types'
 
@@ -108,6 +110,9 @@ interface StoreContextValue {
   deletePayment: (id: string) => Promise<void>
   saveTruckStatement: (stmt: Omit<TruckStatement, 'id' | 'statementNo'> & { id?: string; statementNo?: number }) => Promise<TruckStatement>
   deleteTruckStatement: (id: string) => Promise<void>
+  createUser: (input: CreateUserInput) => Promise<UserProfile>
+  updateUser: (input: UpdateUserInput) => Promise<UserProfile>
+  deleteUser: (userId: string) => Promise<void>
 }
 
 const StoreContext = createContext<StoreContextValue | null>(null)
@@ -786,6 +791,73 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     }))
   }
 
+  const invokeManageUsers = async <T,>(body: Record<string, unknown>): Promise<T> => {
+    const { data: resData, error: fnErr } = await supabase.functions.invoke('manage-users', {
+      body,
+    })
+    if (fnErr) {
+      let message = 'تعذر تنفيذ العملية على المستخدم.'
+      const ctx = (fnErr as { context?: { json?: () => Promise<unknown> } }).context
+      if (ctx && typeof ctx.json === 'function') {
+        try {
+          const errBody = (await ctx.json()) as { error?: unknown }
+          if (typeof errBody?.error === 'string' && errBody.error.trim()) {
+            message = errBody.error
+          }
+        } catch {
+          // keep fallback message
+        }
+      } else if (fnErr.message) {
+        message = fnErr.message
+      }
+      throw new Error(message)
+    }
+    if (resData && typeof resData === 'object' && 'error' in resData && typeof (resData as { error?: unknown }).error === 'string') {
+      throw new Error((resData as { error: string }).error)
+    }
+    return resData as T
+  }
+
+  const createUser = async (input: CreateUserInput): Promise<UserProfile> => {
+    setError(null)
+    const result = await invokeManageUsers<{ user: UserProfile }>({
+      action: 'create',
+      ...input,
+    })
+    const created = result.user
+    setData((prev) => ({
+      ...prev,
+      profiles: [...prev.profiles, created],
+    }))
+    return created
+  }
+
+  const updateUser = async (input: UpdateUserInput): Promise<UserProfile> => {
+    setError(null)
+    const result = await invokeManageUsers<{ user: UserProfile }>({
+      action: 'update',
+      ...input,
+    })
+    const updated = result.user
+    setData((prev) => ({
+      ...prev,
+      profiles: prev.profiles.map((p) => (p.userId === updated.userId ? updated : p)),
+    }))
+    return updated
+  }
+
+  const deleteUser = async (userId: string): Promise<void> => {
+    setError(null)
+    await invokeManageUsers<{ deletedUserId: string }>({
+      action: 'delete',
+      userId,
+    })
+    setData((prev) => ({
+      ...prev,
+      profiles: prev.profiles.filter((p) => p.userId !== userId),
+    }))
+  }
+
   return (
     <StoreContext.Provider
       value={{
@@ -808,6 +880,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         deletePayment,
         saveTruckStatement,
         deleteTruckStatement,
+        createUser,
+        updateUser,
+        deleteUser,
       }}
     >
       {children}

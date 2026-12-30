@@ -9,6 +9,7 @@ interface AuthContextValue {
   loading: boolean
   signIn: (username: string, password: string) => Promise<{ error: string | null }>
   signOut: () => Promise<void>
+  refreshProfile: () => Promise<void>
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
@@ -149,7 +150,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       password,
     })
     if (error) {
-      if (error.message.toLowerCase().includes('invalid login credentials')) {
+      const msg = error.message.toLowerCase()
+      if (msg.includes('banned')) {
+        return { error: 'هذا الحساب موقوف. تواصل مع مدير النظام لإعادة تفعيله.' }
+      }
+      if (msg.includes('invalid login credentials')) {
         return { error: 'اسم المستخدم أو كلمة المرور غير صحيحة.' }
       }
       return { error: `تعذر تسجيل الدخول: ${error.message}` }
@@ -161,13 +166,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return { error: null }
   }
 
+  const refreshProfile = useCallback(async () => {
+    if (!user) return
+    const nextProfile = await fetchProfile(user)
+    if (!mountedRef.current || !nextProfile) return
+    if (!nextProfile.isActive) {
+      await supabase.auth.signOut()
+      setUser(null)
+      setProfile(null)
+      return
+    }
+    setProfile(nextProfile)
+  }, [user, fetchProfile])
+
   const signOut = async () => {
     await supabase.auth.signOut()
     await syncAuth(null)
   }
 
   return (
-    <AuthContext.Provider value={{ user, profile, loading, signIn, signOut }}>
+    <AuthContext.Provider value={{ user, profile, loading, signIn, signOut, refreshProfile }}>
       {children}
     </AuthContext.Provider>
   )

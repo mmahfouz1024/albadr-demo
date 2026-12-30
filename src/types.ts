@@ -100,13 +100,32 @@ export interface Company {
   address?: string
 }
 
+export type UserRole = 'admin' | 'accountant' | 'viewer'
+
 export interface UserProfile {
   userId: string
   username?: string
   fullName: string
   email: string
-  role: 'admin' | 'accountant' | 'viewer'
+  role: UserRole
   isActive: boolean
+}
+
+export interface CreateUserInput {
+  username: string
+  fullName: string
+  password: string
+  role: UserRole
+  isActive: boolean
+}
+
+export interface UpdateUserInput {
+  userId: string
+  username?: string
+  fullName?: string
+  password?: string
+  role?: UserRole
+  isActive?: boolean
 }
 
 export interface AppData {
