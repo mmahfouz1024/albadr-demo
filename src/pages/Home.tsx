@@ -179,11 +179,11 @@ export function Home() {
 
             <div className="hidden sm:inline-flex items-center gap-2 shrink-0">
               <Link
-                to="/truck-statements"
+                to="/truck-statements?new=1"
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white text-brand-900 hover:bg-blue-50 text-xs font-extrabold shadow-sm transition-colors"
               >
                 <Plus className="w-4 h-4" />
-                <span>كشف صاحب عجل</span>
+                <span>تصفية سريعة لصاحب عجل</span>
               </Link>
               <Link
                 to="/statement"

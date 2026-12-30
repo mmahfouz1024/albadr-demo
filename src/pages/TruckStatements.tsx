@@ -1,10 +1,13 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
   ArrowRight,
+  Copy,
   Download,
   Eye,
+  FastForward,
   FileDown,
+  FolderOpen,
   MessageCircle,
   Pencil,
   Plus,
@@ -12,7 +15,10 @@ import {
   Save,
   Trash2,
   Truck as TruckIcon,
+  UserPlus,
+  Zap,
 } from 'lucide-react'
+import { useAuth } from '../data/auth'
 import { useStore } from '../data/store'
 import type {
   StatementStatus,
@@ -84,7 +90,9 @@ function formatStatementNo(n?: number): string {
 }
 
 export function TruckStatements() {
-  const { data, saveTruckStatement, deleteTruckStatement } = useStore()
+  const { profile } = useAuth()
+  const { data, upsertParty, saveTruckStatement, deleteTruckStatement } = useStore()
+  const canWrite = profile?.role !== 'viewer'
   const [searchParams, setSearchParams] = useSearchParams()
 
   const truckOwners = useMemo(
@@ -102,12 +110,46 @@ export function TruckStatements() {
   const [mode, setMode] = useState<'list' | 'edit' | 'view'>('list')
   const [saving, setSaving] = useState(false)
   const [feedback, setFeedback] = useState<string | null>(null)
+  const [feedbackTone, setFeedbackTone] = useState<'info' | 'success' | 'error'>('info')
   const [deleteTarget, setDeleteTarget] = useState<TruckStatement | null>(null)
+
+  // Quick-add truck owner inline panel
+  const [showQuickOwner, setShowQuickOwner] = useState(false)
+  const [quickOwnerName, setQuickOwnerName] = useState('')
+  const [quickOwnerPhone, setQuickOwnerPhone] = useState('')
+  const [quickOwnerSaving, setQuickOwnerSaving] = useState(false)
+  const [quickOwnerError, setQuickOwnerError] = useState<string | null>(null)
+
+  // Refs for instant Excel-speed focus, auto-open, and save-and-print
+  const autoOpenedRef = useRef(false)
+  const pendingPrintRef = useRef(false)
+  const pendingFocusRowId = useRef<string | null>(null)
+  const rowTripsInputRefs = useRef<Record<string, HTMLInputElement | null>>({})
 
   useEffect(() => {
     const pid = searchParams.get('partyId')
     if (pid) setPartyFilter(pid)
   }, [searchParams])
+
+  useEffect(() => {
+    if (mode === 'view' && pendingPrintRef.current) {
+      pendingPrintRef.current = false
+      const timer = window.setTimeout(() => window.print(), 250)
+      return () => window.clearTimeout(timer)
+    }
+  }, [mode, editor?.id])
+
+  useEffect(() => {
+    if (pendingFocusRowId.current && mode === 'edit') {
+      const targetId = pendingFocusRowId.current
+      const el = rowTripsInputRefs.current[targetId]
+      if (el) {
+        pendingFocusRowId.current = null
+        el.focus()
+        el.select()
+      }
+    }
+  }, [editor?.rows, mode])
 
   const filteredStatements = useMemo(() => {
     return data.truckStatements.filter((s) => {
@@ -116,58 +158,92 @@ export function TruckStatements() {
     })
   }, [data.truckStatements, partyFilter])
 
-  const suggestPreviousBalance = (partyId: string, excludeId?: string): number => {
-    const previous = data.truckStatements
-      .filter((s) => s.partyId === partyId && s.id !== excludeId)
-      .sort((a, b) => b.issueDate.localeCompare(a.issueDate) || b.statementNo - a.statementNo)
-    if (previous.length > 0) {
-      return calcTruckStatementSummary(previous[0]).remaining
+  const suggestPreviousBalance = useCallback(
+    (partyId: string, excludeId?: string): number => {
+      const previous = data.truckStatements
+        .filter((s) => s.partyId === partyId && s.id !== excludeId)
+        .sort((a, b) => b.issueDate.localeCompare(a.issueDate) || b.statementNo - a.statementNo)
+      if (previous.length > 0) {
+        return calcTruckStatementSummary(previous[0]).remaining
+      }
+      return round2(partyMap.get(partyId)?.openingBalance ?? 0)
+    },
+    [data.truckStatements, partyMap],
+  )
+
+  const suggestPreviousCustody = useCallback(
+    (partyId: string, excludeId?: string): number => {
+      const previous = data.truckStatements
+        .filter((s) => s.partyId === partyId && s.id !== excludeId)
+        .sort((a, b) => b.issueDate.localeCompare(a.issueDate) || b.statementNo - a.statementNo)
+      if (previous.length > 0) {
+        return calcTruckStatementSummary(previous[0]).custodyTotal
+      }
+      return 0
+    },
+    [data.truckStatements],
+  )
+
+  const openNewStatement = useCallback(
+    (presetPartyId?: string, allowEmpty = false) => {
+      const targetPartyId = allowEmpty
+        ? (presetPartyId ?? '')
+        : presetPartyId || partyFilter || truckOwners[0]?.id || data.parties[0]?.id || ''
+      const today = new Date().toISOString().slice(0, 10)
+      const monthStart = `${today.slice(0, 7)}-01`
+      const prevBal = targetPartyId ? suggestPreviousBalance(targetPartyId) : 0
+      const prevCustody = targetPartyId ? suggestPreviousCustody(targetPartyId) : 0
+      const defaultTruck = targetPartyId
+        ? data.trucks.find((t) => t.supplierId === targetPartyId)
+        : undefined
+
+      const initialRow = emptyRow(data.materials[0]?.name ?? '', locations[0] ?? '')
+      if (defaultTruck) {
+        initialRow.truckId = defaultTruck.id
+        initialRow.tractorPlate = defaultTruck.plate
+        initialRow.trailerPlate = defaultTruck.trailerPlate ?? ''
+        initialRow.cubic = String(defaultTruck.capacityM3)
+      }
+
+      setEditor({
+        partyId: targetPartyId,
+        issueDate: today,
+        periodFrom: monthStart,
+        periodTo: today,
+        previousBalance: String(prevBal),
+        custodyDeduction: String(prevCustody),
+        paymentOnAccount: '0',
+        status: 'open',
+        notes: '',
+        rows: [initialRow],
+        custodies: [],
+      })
+      setShowQuickOwner(false)
+      setQuickOwnerError(null)
+      setFeedback(null)
+      setFeedbackTone('info')
+      setMode('edit')
+    },
+    [partyFilter, truckOwners, data.parties, data.trucks, data.materials, locations, suggestPreviousBalance, suggestPreviousCustody],
+  )
+
+  // Auto-open fast entry sheet on initial load (unless viewer or ?partyId / ?tab=list)
+  useEffect(() => {
+    const wantsNew = searchParams.get('new') === '1'
+    if (wantsNew && canWrite) {
+      openNewStatement()
+      const next = new URLSearchParams(searchParams)
+      next.delete('new')
+      setSearchParams(next, { replace: true })
+      autoOpenedRef.current = true
+      return
     }
-    return round2(partyMap.get(partyId)?.openingBalance ?? 0)
-  }
-
-  const suggestPreviousCustody = (partyId: string, excludeId?: string): number => {
-    const previous = data.truckStatements
-      .filter((s) => s.partyId === partyId && s.id !== excludeId)
-      .sort((a, b) => b.issueDate.localeCompare(a.issueDate) || b.statementNo - a.statementNo)
-    if (previous.length > 0) {
-      return calcTruckStatementSummary(previous[0]).custodyTotal
+    if (autoOpenedRef.current) return
+    autoOpenedRef.current = true
+    if (canWrite && !searchParams.get('partyId') && searchParams.get('tab') !== 'list') {
+      openNewStatement()
     }
-    return 0
-  }
-
-  const openNewStatement = (presetPartyId?: string) => {
-    const targetPartyId = presetPartyId || partyFilter || truckOwners[0]?.id || data.parties[0]?.id || ''
-    const today = new Date().toISOString().slice(0, 10)
-    const monthStart = `${today.slice(0, 7)}-01`
-    const prevBal = targetPartyId ? suggestPreviousBalance(targetPartyId) : 0
-    const prevCustody = targetPartyId ? suggestPreviousCustody(targetPartyId) : 0
-    const defaultTruck = data.trucks.find((t) => t.supplierId === targetPartyId)
-
-    const initialRow = emptyRow(data.materials[0]?.name ?? '', locations[0] ?? '')
-    if (defaultTruck) {
-      initialRow.truckId = defaultTruck.id
-      initialRow.tractorPlate = defaultTruck.plate
-      initialRow.trailerPlate = defaultTruck.trailerPlate ?? ''
-      initialRow.cubic = String(defaultTruck.capacityM3)
-    }
-
-    setEditor({
-      partyId: targetPartyId,
-      issueDate: today,
-      periodFrom: monthStart,
-      periodTo: today,
-      previousBalance: String(prevBal),
-      custodyDeduction: String(prevCustody),
-      paymentOnAccount: '0',
-      status: 'open',
-      notes: '',
-      rows: [initialRow],
-      custodies: [],
-    })
-    setFeedback(null)
-    setMode('edit')
-  }
+  }, [canWrite, openNewStatement, searchParams, setSearchParams])
 
   const openExistingStatement = (stmt: TruckStatement, targetMode: 'view' | 'edit') => {
     setEditor({
@@ -201,8 +277,78 @@ export function TruckStatements() {
         notes: c.notes ?? '',
       })),
     })
+    setShowQuickOwner(false)
+    setQuickOwnerError(null)
     setFeedback(null)
+    setFeedbackTone('info')
     setMode(targetMode)
+  }
+
+  const addRowBelow = (afterRowId?: string, rowMode: 'inherit' | 'duplicate' = 'inherit') => {
+    if (!editor) return
+    const idx = afterRowId
+      ? editor.rows.findIndex((r) => r.id === afterRowId)
+      : editor.rows.length - 1
+    const baseRow = idx >= 0 ? editor.rows[idx] : editor.rows[editor.rows.length - 1]
+    const newId = makeId()
+
+    const nextRow =
+      rowMode === 'duplicate' && baseRow
+        ? { ...baseRow, id: newId }
+        : {
+            id: newId,
+            truckId: baseRow?.truckId ?? '',
+            tractorPlate: baseRow?.tractorPlate ?? '',
+            trailerPlate: baseRow?.trailerPlate ?? '',
+            tripsCount: '1',
+            cubic: baseRow?.cubic ?? '',
+            discount: '0',
+            unitPrice: '',
+            materialName: baseRow?.materialName || data.materials[0]?.name || '',
+            location: '',
+          }
+
+    const nextRows = [...editor.rows]
+    const insertAt = idx >= 0 ? idx + 1 : nextRows.length
+    nextRows.splice(insertAt, 0, nextRow)
+    pendingFocusRowId.current = newId
+    setEditor({ ...editor, rows: nextRows })
+  }
+
+  const handleQuickAddOwner = async () => {
+    const trimmedName = quickOwnerName.trim()
+    if (trimmedName.length < 2) {
+      setQuickOwnerError('اكتب اسم صاحب العجل (حرفين على الأقل).')
+      return
+    }
+    setQuickOwnerSaving(true)
+    setQuickOwnerError(null)
+    try {
+      const saved = await upsertParty({
+        id: makeId(),
+        name: trimmedName,
+        type: 'truck_owner',
+        phone: quickOwnerPhone.trim() || undefined,
+        openingBalance: 0,
+      })
+      if (editor) {
+        setEditor({
+          ...editor,
+          partyId: saved.id,
+          previousBalance: '0',
+          custodyDeduction: '0',
+        })
+      }
+      setQuickOwnerName('')
+      setQuickOwnerPhone('')
+      setShowQuickOwner(false)
+      setFeedbackTone('success')
+      setFeedback(`تمت إضافة صاحب العجل "${saved.name}" واختياره في الكشف مباشرة.`)
+    } catch (err) {
+      setQuickOwnerError(err instanceof Error ? err.message : 'تعذر إضافة صاحب العجل.')
+    } finally {
+      setQuickOwnerSaving(false)
+    }
   }
 
   const handlePartySelect = (nextPartyId: string) => {
@@ -368,13 +514,15 @@ export function TruckStatements() {
     ],
   )
 
-  const handleSave = async () => {
+  const handleSave = async (afterAction: 'view' | 'print' | 'next' = 'view') => {
     if (!editor || !editor.partyId) {
+      setFeedbackTone('error')
       setFeedback('برجاء اختيار صاحب العجل / الجهة أولاً.')
       return
     }
     const validRows = parsedRows.filter((r) => r.tractorPlate || r.tripsCount > 0 || r.location)
     if (validRows.length === 0) {
+      setFeedbackTone('error')
       setFeedback('برجاء إضافة صف واحد على الأقل في الجدول.')
       return
     }
@@ -396,9 +544,21 @@ export function TruckStatements() {
         rows: validRows,
         custodies: parsedCustodies.filter((c) => c.amount > 0),
       })
-      openExistingStatement(saved, 'view')
-      setFeedback(`تم حفظ الكشف رقم ${formatStatementNo(saved.statementNo)} بنجاح في قاعدة البيانات.`)
+      const noLabel = formatStatementNo(saved.statementNo)
+      if (afterAction === 'next') {
+        openNewStatement('', true)
+        setFeedbackTone('success')
+        setFeedback(`تم حفظ الكشف رقم Nº ${noLabel} بنجاح — جاهز لصاحب العجل التالي.`)
+      } else {
+        if (afterAction === 'print') {
+          pendingPrintRef.current = true
+        }
+        openExistingStatement(saved, 'view')
+        setFeedbackTone('success')
+        setFeedback(`تم حفظ الكشف رقم Nº ${noLabel} بنجاح في قاعدة البيانات.`)
+      }
     } catch (e) {
+      setFeedbackTone('error')
       setFeedback(e instanceof Error ? e.message : 'تعذر حفظ الكشف.')
     } finally {
       setSaving(false)
@@ -479,6 +639,44 @@ export function TruckStatements() {
     window.open(`https://wa.me/?text=${encodeURIComponent(lines.join('\n'))}`, '_blank', 'noopener,noreferrer')
   }
 
+  const modeSwitcher = (
+    <div className="no-print flex flex-wrap items-center justify-between gap-2 bg-white rounded-2xl border border-slate-200 shadow-sm p-1.5">
+      <div className="flex flex-wrap items-center gap-1.5 flex-1">
+        {canWrite && (
+          <button
+            type="button"
+            onClick={() => openNewStatement()}
+            className={`inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-extrabold transition-all flex-1 sm:flex-initial ${
+              mode === 'edit' && !editor?.id
+                ? 'bg-brand-900 text-white shadow-sm'
+                : 'text-slate-600 hover:bg-blue-50 hover:text-brand-900'
+            }`}
+          >
+            <Zap className="w-4 h-4 shrink-0" />
+            <span>إدخال سريع (كشف جديد)</span>
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => {
+            setMode('list')
+            setEditor(null)
+            setFeedback(null)
+            setShowQuickOwner(false)
+          }}
+          className={`inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-extrabold transition-all flex-1 sm:flex-initial ${
+            mode === 'list'
+              ? 'bg-brand-900 text-white shadow-sm'
+              : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+          }`}
+        >
+          <FolderOpen className="w-4 h-4 shrink-0" />
+          <span>الكشوفات المحفوظة ({data.truckStatements.length})</span>
+        </button>
+      </div>
+    </div>
+  )
+
   // ============== LIST VIEW ==============
   if (mode === 'list' || !editor) {
     const totalAllDue = round2(
@@ -487,6 +685,7 @@ export function TruckStatements() {
 
     return (
       <div className="space-y-4">
+        {modeSwitcher}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div>
             <h2 className="text-xl sm:text-2xl font-extrabold text-brand-900">
@@ -496,14 +695,16 @@ export function TruckStatements() {
               نموذج شركة البدر الأزرق المجمّع — جدول ديناميكي يتظبط تلقائياً على عدد الصفوف
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => openNewStatement()}
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-brand-900 text-white text-sm font-bold hover:bg-brand-800 shadow-sm"
-          >
-            <Plus className="w-4 h-4" />
-            <span>كشف حساب جديد</span>
-          </button>
+          {canWrite && (
+            <button
+              type="button"
+              onClick={() => openNewStatement()}
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-brand-900 text-white text-sm font-bold hover:bg-brand-800 shadow-sm"
+            >
+              <Plus className="w-4 h-4" />
+              <span>كشف حساب جديد</span>
+            </button>
+          )}
         </div>
 
         {/* Filter & summary bar */}
@@ -657,22 +858,26 @@ export function TruckStatements() {
                       <Eye className="w-3.5 h-3.5" />
                       فتح / طباعة
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => openExistingStatement(stmt, 'edit')}
-                      className="p-2 rounded-xl bg-white border border-slate-300 text-slate-700 hover:bg-blue-50 hover:text-brand-900"
-                      title="تعديل"
-                    >
-                      <Pencil className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setDeleteTarget(stmt)}
-                      className="p-2 rounded-xl bg-white border border-slate-300 text-slate-500 hover:bg-rose-50 hover:text-rose-700"
-                      title="حذف"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                    {canWrite && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => openExistingStatement(stmt, 'edit')}
+                          className="p-2 rounded-xl bg-white border border-slate-300 text-slate-700 hover:bg-blue-50 hover:text-brand-900"
+                          title="تعديل"
+                        >
+                          <Pencil className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeleteTarget(stmt)}
+                          className="p-2 rounded-xl bg-white border border-slate-300 text-slate-500 hover:bg-rose-50 hover:text-rose-700"
+                          title="حذف"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
               )
@@ -704,6 +909,7 @@ export function TruckStatements() {
 
   return (
     <div className="space-y-4">
+      {modeSwitcher}
       {/* Toolbar */}
       <div className="no-print flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div className="flex items-center gap-2">
@@ -713,6 +919,7 @@ export function TruckStatements() {
               setMode('list')
               setEditor(null)
               setFeedback(null)
+              setShowQuickOwner(false)
             }}
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-slate-300 text-slate-700 text-xs sm:text-sm font-bold hover:bg-slate-50"
           >
@@ -720,7 +927,7 @@ export function TruckStatements() {
             العودة للقائمة
           </button>
           <span className="text-sm font-extrabold text-brand-900">
-            {mode === 'view' ? 'عرض وطباعة كشف' : editor.id ? 'تعديل كشف' : 'كشف جديد'}{' '}
+            {mode === 'view' ? 'عرض وطباعة كشف' : editor.id ? 'تعديل كشف' : 'تصفية سريعة'}{' '}
             <span className="text-rose-700 tabular-nums" dir="ltr">
               Nº {formatStatementNo(editor.statementNo)}
             </span>
@@ -729,33 +936,57 @@ export function TruckStatements() {
 
         <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
           {mode === 'view' ? (
-            <button
-              type="button"
-              onClick={() => setMode('edit')}
-              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500 text-white text-sm font-bold hover:bg-amber-600 shadow-sm"
-            >
-              <Pencil className="w-4 h-4" />
-              تعديل
-            </button>
+            <>
+              {canWrite && (
+                <button
+                  type="button"
+                  onClick={() => setMode('edit')}
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500 text-white text-sm font-bold hover:bg-amber-600 shadow-sm"
+                >
+                  <Pencil className="w-4 h-4" />
+                  تعديل
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-brand-900 text-white text-sm font-bold hover:bg-brand-800 shadow-sm"
+              >
+                <Printer className="w-4 h-4" />
+                طباعة A4
+              </button>
+            </>
           ) : (
-            <button
-              type="button"
-              disabled={saving}
-              onClick={handleSave}
-              className="col-span-2 sm:col-span-1 inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 text-white text-sm font-bold hover:bg-emerald-700 disabled:opacity-60 shadow-sm"
-            >
-              <Save className="w-4 h-4" />
-              {saving ? 'جاري الحفظ...' : 'حفظ في قاعدة البيانات'}
-            </button>
+            <>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void handleSave('print')}
+                className="col-span-2 sm:col-span-1 inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-brand-900 text-white text-sm font-extrabold hover:bg-brand-800 disabled:opacity-60 shadow-sm"
+              >
+                <Printer className="w-4 h-4" />
+                {saving ? 'جاري الحفظ...' : 'حفظ وطباعة فوراً'}
+              </button>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void handleSave('next')}
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 text-white text-xs sm:text-sm font-bold hover:bg-emerald-700 disabled:opacity-60 shadow-sm"
+              >
+                <FastForward className="w-4 h-4" />
+                حفظ وكشف التالي
+              </button>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void handleSave('view')}
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-slate-300 text-slate-800 text-xs sm:text-sm font-bold hover:bg-slate-50 disabled:opacity-60 shadow-sm"
+              >
+                <Save className="w-4 h-4" />
+                حفظ فقط
+              </button>
+            </>
           )}
-          <button
-            type="button"
-            onClick={() => window.print()}
-            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-brand-900 text-white text-sm font-bold hover:bg-brand-800 shadow-sm"
-          >
-            <Printer className="w-4 h-4" />
-            طباعة A4
-          </button>
           <button
             type="button"
             onClick={handleExport}
@@ -776,7 +1007,15 @@ export function TruckStatements() {
       </div>
 
       {feedback && (
-        <div className="no-print rounded-xl bg-blue-50 border border-blue-200 text-brand-900 px-4 py-2.5 text-sm font-semibold">
+        <div
+          className={`no-print rounded-xl border px-4 py-2.5 text-sm font-semibold ${
+            feedbackTone === 'success'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              : feedbackTone === 'error'
+                ? 'bg-rose-50 border-rose-200 text-rose-800'
+                : 'bg-blue-50 border-blue-200 text-brand-900'
+          }`}
+        >
           {feedback}
         </div>
       )}
@@ -786,9 +1025,24 @@ export function TruckStatements() {
         <div className="no-print bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-3">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
             <div className="lg:col-span-2">
-              <label className="block text-xs font-bold text-slate-600 mb-1">
-                اسم صاحب العجل / الجهة *
-              </label>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <label className="block text-xs font-bold text-slate-600">
+                  اسم صاحب العجل / الجهة *
+                </label>
+                {canWrite && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowQuickOwner((v) => !v)
+                      setQuickOwnerError(null)
+                    }}
+                    className="inline-flex items-center gap-1 text-[11px] font-extrabold text-brand-900 bg-blue-50 hover:bg-blue-100 border border-blue-200 px-2 py-0.5 rounded-lg transition-colors"
+                  >
+                    <UserPlus className="w-3 h-3" />
+                    + جديد
+                  </button>
+                )}
+              </div>
               <select
                 value={editor.partyId}
                 onChange={(e) => handlePartySelect(e.target.value)}
@@ -814,6 +1068,68 @@ export function TruckStatements() {
                     ))}
                 </optgroup>
               </select>
+
+              {showQuickOwner && (
+                <div className="mt-2 rounded-xl border border-blue-200 bg-blue-50/60 p-2.5 space-y-2">
+                  <div className="text-[11px] font-extrabold text-brand-900">
+                    إضافة صاحب عجل جديد بسرعة:
+                  </div>
+                  {quickOwnerError && (
+                    <div className="text-[11px] font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2 py-1">
+                      {quickOwnerError}
+                    </div>
+                  )}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      value={quickOwnerName}
+                      onChange={(e) => setQuickOwnerName(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault()
+                          void handleQuickAddOwner()
+                        }
+                      }}
+                      placeholder="اسم صاحب العجل *"
+                      className="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white focus:ring-2 focus:ring-brand-500 focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      dir="ltr"
+                      value={quickOwnerPhone}
+                      onChange={(e) => setQuickOwnerPhone(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault()
+                          void handleQuickAddOwner()
+                        }
+                      }}
+                      placeholder="رقم التليفون (اختياري)"
+                      className="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-right bg-white focus:ring-2 focus:ring-brand-500 focus:outline-none"
+                    />
+                  </div>
+                  <div className="flex items-center justify-end gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowQuickOwner(false)
+                        setQuickOwnerError(null)
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-slate-600 text-[11px] font-bold"
+                    >
+                      إلغاء
+                    </button>
+                    <button
+                      type="button"
+                      disabled={quickOwnerSaving}
+                      onClick={() => void handleQuickAddOwner()}
+                      className="px-3 py-1 rounded-lg bg-brand-900 hover:bg-brand-800 text-white text-[11px] font-bold disabled:opacity-60"
+                    >
+                      {quickOwnerSaving ? 'جاري الإضافة...' : 'إضافة واختيار'}
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">تحريراً في</label>
@@ -984,26 +1300,37 @@ export function TruckStatements() {
                 key={r.id}
                 className="rounded-xl border-2 border-blue-200 bg-blue-50/20 p-3 space-y-2.5"
               >
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-extrabold text-blue-900 bg-blue-100 px-2.5 py-0.5 rounded-full tabular-nums">
                     صف #{idx + 1}
                   </span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setEditor({
-                        ...editor,
-                        rows:
-                          editor.rows.length > 1
-                            ? editor.rows.filter((x) => x.id !== r.id)
-                            : editor.rows,
-                      })
-                    }
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-rose-600 hover:bg-rose-50 px-2 py-1 rounded-lg"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    حذف
-                  </button>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => addRowBelow(r.id, 'duplicate')}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-brand-900 hover:bg-blue-100 px-2 py-1 rounded-lg"
+                      title="تكرار الصف"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                      تكرار
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEditor({
+                          ...editor,
+                          rows:
+                            editor.rows.length > 1
+                              ? editor.rows.filter((x) => x.id !== r.id)
+                              : editor.rows,
+                        })
+                      }
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-rose-600 hover:bg-rose-50 px-2 py-1 rounded-lg"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      حذف
+                    </button>
+                  </div>
                 </div>
 
                 <div>
@@ -1233,9 +1560,9 @@ export function TruckStatements() {
                 {mode === 'edit' && (
                   <th
                     rowSpan={2}
-                    className="no-print py-1.5 px-1.5 border border-blue-800 font-extrabold text-center"
+                    className="no-print py-1.5 px-1.5 border border-blue-800 font-extrabold text-center whitespace-nowrap"
                   >
-                    حذف
+                    إجراءات
                   </th>
                 )}
               </tr>
@@ -1325,11 +1652,14 @@ export function TruckStatements() {
                     </td>
                     <td className="p-1 border border-blue-800 min-w-[68px]">
                       <input
+                        ref={(el) => {
+                          rowTripsInputRefs.current[r.id] = el
+                        }}
                         type="number"
                         min="0"
                         value={r.tripsCount}
                         onChange={(e) => updateRow(r.id, { tripsCount: e.target.value })}
-                        className="w-full border border-slate-300 rounded px-1.5 py-1 text-xs text-center tabular-nums font-bold"
+                        className="w-full border border-slate-300 rounded px-1.5 py-1 text-xs text-center tabular-nums font-bold focus:ring-2 focus:ring-brand-500 focus:outline-none"
                       />
                     </td>
                     <td className="p-1 border border-blue-800 min-w-[72px]">
@@ -1384,27 +1714,43 @@ export function TruckStatements() {
                         list="ts-locations"
                         value={r.location}
                         onChange={(e) => updateRow(r.id, { location: e.target.value })}
-                        placeholder="الموقع"
-                        className="w-full border border-slate-300 rounded px-1.5 py-1 text-xs text-center"
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.altKey) {
+                            e.preventDefault()
+                            addRowBelow(r.id, 'inherit')
+                          }
+                        }}
+                        placeholder="الموقع (Enter لصف)"
+                        className="w-full border border-slate-300 rounded px-1.5 py-1 text-xs text-center focus:ring-2 focus:ring-brand-500 focus:outline-none"
                       />
                     </td>
-                    <td className="no-print p-1 border border-blue-800 text-center">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setEditor({
-                            ...editor,
-                            rows:
-                              editor.rows.length > 1
-                                ? editor.rows.filter((x) => x.id !== r.id)
-                                : editor.rows,
-                          })
-                        }
-                        className="p-1 rounded text-slate-400 hover:text-rose-700 hover:bg-rose-50"
-                        title="حذف الصف"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                    <td className="no-print p-1 border border-blue-800 text-center whitespace-nowrap">
+                      <div className="inline-flex items-center justify-center gap-0.5">
+                        <button
+                          type="button"
+                          onClick={() => addRowBelow(r.id, 'duplicate')}
+                          className="p-1 rounded text-slate-500 hover:text-brand-900 hover:bg-blue-50"
+                          title="تكرار الصف"
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditor({
+                              ...editor,
+                              rows:
+                                editor.rows.length > 1
+                                  ? editor.rows.filter((x) => x.id !== r.id)
+                                  : editor.rows,
+                            })
+                          }
+                          className="p-1 rounded text-slate-400 hover:text-rose-700 hover:bg-rose-50"
+                          title="حذف الصف"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 )
@@ -1447,20 +1793,19 @@ export function TruckStatements() {
         </datalist>
 
         {mode === 'edit' && (
-          <div className="no-print mt-2.5 flex justify-start">
+          <div className="no-print mt-2.5 flex flex-wrap items-center justify-between gap-2">
             <button
               type="button"
-              onClick={() =>
-                setEditor({
-                  ...editor,
-                  rows: [...editor.rows, emptyRow(data.materials[0]?.name ?? '', '')],
-                })
-              }
+              onClick={() => addRowBelow(undefined, 'inherit')}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-50 border border-blue-200 text-brand-900 text-xs font-extrabold hover:bg-blue-100"
             >
               <Plus className="w-4 h-4" />
               إضافة صف جديد
             </button>
+            <span className="hidden md:inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-500">
+              <Zap className="w-3.5 h-3.5 text-amber-500" />
+              نصيحة للسرعة: اضغط <kbd className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-300 text-slate-700 font-mono text-[10px]">Enter</kbd> في خانة الموقع لإضافة صف جديد تلقائياً بنفس السيارة والتكعيب
+            </span>
           </div>
         )}
 

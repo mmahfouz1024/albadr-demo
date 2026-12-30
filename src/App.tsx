@@ -23,7 +23,8 @@ function AppShell() {
   return (
     <Layout>
       <Routes>
-        <Route path="/" element={<Home />} />
+        <Route path="/" element={<Navigate to="/truck-statements" replace />} />
+        <Route path="/home" element={<Home />} />
         <Route path="/truck-statements" element={<TruckStatements />} />
         <Route path="/dashboard" element={<Dashboard />} />
         <Route path="/trips" element={<Trips />} />
@@ -32,7 +33,7 @@ function AppShell() {
         <Route path="/payments" element={<Payments />} />
         <Route path="/settings" element={<Settings />} />
         <Route path="/database" element={<Database />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
+        <Route path="*" element={<Navigate to="/truck-statements" replace />} />
       </Routes>
     </Layout>
   )

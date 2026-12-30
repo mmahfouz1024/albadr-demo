@@ -41,7 +41,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const { data, syncing, error, clearError, refreshAll } = useStore()
   const { profile, signOut } = useAuth()
   const location = useLocation()
-  const isHome = location.pathname === '/'
+  const isHome = location.pathname === '/home'
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
@@ -49,7 +49,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
       <header className="no-print sticky top-0 z-30 bg-gradient-to-l from-brand-950 via-brand-900 to-brand-800 text-white shadow-md border-b border-white/10 overflow-hidden">
         <div className="max-w-7xl mx-auto px-3 sm:px-5 py-2 flex items-center justify-between gap-2 sm:gap-3">
           {/* Right side: Brand Logo */}
-          <Link to="/" className="flex items-center gap-2.5 min-w-0 group">
+          <Link to="/home" className="flex items-center gap-2.5 min-w-0 group">
             <div className="w-10 h-9 sm:w-11 sm:h-10 rounded-xl bg-white/10 group-hover:bg-white/20 ring-1 ring-white/25 shadow-inner flex items-center justify-center shrink-0 transition-colors">
               <AlBadrLogo variant="light" className="w-7 h-5 sm:w-8 sm:h-6" />
             </div>
@@ -130,7 +130,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
             {!isHome && (
               <Link
-                to="/"
+                to="/home"
                 className="inline-flex items-center gap-1.5 bg-white text-brand-900 hover:bg-blue-50 font-bold px-3 py-1.5 rounded-xl text-xs sm:text-sm shadow-sm transition-colors"
               >
                 <LayoutGrid className="w-4 h-4 shrink-0" />
