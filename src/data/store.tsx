@@ -1,10 +1,11 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
-import { round2 } from '../lib/calc'
+import { inferCrusherSourceKind, round2 } from '../lib/calc'
 import type {
   AppData,
   Company,
   CreateUserInput,
+  CrusherSourceKind,
   CrusherStatement,
   CrusherStatementRow,
   Material,
@@ -77,6 +78,47 @@ function isMissingCustodyColumnError(err: { code?: string; message?: string } | 
     err.code === 'PGRST204' ||
     err.code === '42703' ||
     Boolean(err.message && err.message.includes('custody_deduction'))
+  )
+}
+
+const SOURCE_KIND_META_RE = /\n?\[\[kind:(crusher|quarry)\]\]$/
+
+function parseCrusherNotesAndKind(
+  rawNotes: string | null | undefined,
+  dbKind: unknown,
+  partyName: string | undefined,
+  rows: CrusherStatementRow[],
+): { notes?: string; sourceKind: CrusherSourceKind } {
+  const source = rawNotes ?? ''
+  const match = source.match(SOURCE_KIND_META_RE)
+  const cleanNotes = source.replace(SOURCE_KIND_META_RE, '').trim()
+  const hasDbKind = dbKind === 'crusher' || dbKind === 'quarry'
+  const sourceKind: CrusherSourceKind = hasDbKind
+    ? dbKind
+    : match
+      ? (match[1] as CrusherSourceKind)
+      : inferCrusherSourceKind(partyName, rows)
+  return {
+    notes: cleanNotes || undefined,
+    sourceKind,
+  }
+}
+
+function encodeCrusherNotesWithKindFallback(
+  notes: string | undefined,
+  sourceKind: CrusherSourceKind,
+): string | null {
+  const clean = (notes ?? '').replace(SOURCE_KIND_META_RE, '').trim()
+  const marker = `[[kind:${sourceKind}]]`
+  return clean ? `${clean}\n${marker}` : marker
+}
+
+function isMissingSourceKindColumnError(err: { code?: string; message?: string } | null): boolean {
+  if (!err) return false
+  return (
+    err.code === 'PGRST204' ||
+    err.code === '42703' ||
+    Boolean(err.message && err.message.includes('source_kind'))
   )
 }
 
@@ -311,6 +353,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         }
       })
 
+      const partyNameById = new Map(parties.map((p) => [p.id, p.name]))
       const crusherStatements: CrusherStatement[] = (crusherStmtsRes.data ?? []).map((r) => {
         const rowsRaw = (r.crusher_statement_rows ?? []) as Array<{
           id: number
@@ -347,16 +390,24 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           materialPrices[k] = Number(v) || 0
         }
 
+        const parsedMeta = parseCrusherNotesAndKind(
+          r.notes,
+          (r as Record<string, unknown>).source_kind,
+          partyNameById.get(String(r.party_id)),
+          rows,
+        )
+
         return {
           id: String(r.id),
           partyId: String(r.party_id),
+          sourceKind: parsedMeta.sourceKind,
           periodFrom: r.period_from,
           periodTo: r.period_to,
           previousBalance: Number(r.previous_balance) || 0,
           paymentAmount: Number(r.payment_amount) || 0,
           materialPrices,
           status: r.status as CrusherStatement['status'],
-          notes: r.notes ?? undefined,
+          notes: parsedMeta.notes,
           rows,
         }
       })
@@ -862,7 +913,20 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     stmt: Omit<CrusherStatement, 'id'> & { id?: string },
   ): Promise<CrusherStatement> => {
     setError(null)
+    const cleanNotes = (stmt.notes ?? '').replace(SOURCE_KIND_META_RE, '').trim() || null
+    const sourceKind: CrusherSourceKind = stmt.sourceKind === 'quarry' ? 'quarry' : 'crusher'
     const headerPayload = {
+      party_id: Number(stmt.partyId),
+      source_kind: sourceKind,
+      period_from: stmt.periodFrom,
+      period_to: stmt.periodTo,
+      previous_balance: stmt.previousBalance,
+      payment_amount: stmt.paymentAmount,
+      material_prices: stmt.materialPrices,
+      status: stmt.status,
+      notes: cleanNotes,
+    }
+    const fallbackHeaderPayload = {
       party_id: Number(stmt.partyId),
       period_from: stmt.periodFrom,
       period_to: stmt.periodTo,
@@ -870,17 +934,27 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       payment_amount: stmt.paymentAmount,
       material_prices: stmt.materialPrices,
       status: stmt.status,
-      notes: stmt.notes?.trim() || null,
+      notes: encodeCrusherNotesWithKindFallback(stmt.notes, sourceKind),
     }
 
     let statementId: number
     if (isDbId(stmt.id)) {
-      const { data: updated, error: err } = await supabase
+      let { data: updated, error: err } = await supabase
         .from('crusher_statements')
         .update(headerPayload)
         .eq('id', Number(stmt.id))
         .select('id')
         .single()
+      if (isMissingSourceKindColumnError(err)) {
+        const retry = await supabase
+          .from('crusher_statements')
+          .update(fallbackHeaderPayload)
+          .eq('id', Number(stmt.id))
+          .select('id')
+          .single()
+        updated = retry.data
+        err = retry.error
+      }
       if (err || !updated) {
         const msg = translateDbError(err ?? { message: 'تعذر تحديث كشف الكسّارة.' })
         setError(msg)
@@ -897,11 +971,20 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         throw new Error(msg)
       }
     } else {
-      const { data: inserted, error: err } = await supabase
+      let { data: inserted, error: err } = await supabase
         .from('crusher_statements')
         .insert(headerPayload)
         .select('id')
         .single()
+      if (isMissingSourceKindColumnError(err)) {
+        const retry = await supabase
+          .from('crusher_statements')
+          .insert(fallbackHeaderPayload)
+          .select('id')
+          .single()
+        inserted = retry.data
+        err = retry.error
+      }
       if (err || !inserted) {
         const msg = translateDbError(err ?? { message: 'تعذر حفظ كشف الكسّارة.' })
         setError(msg)
@@ -952,13 +1035,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     const full: CrusherStatement = {
       id: String(statementId),
       partyId: stmt.partyId,
+      sourceKind,
       periodFrom: stmt.periodFrom,
       periodTo: stmt.periodTo,
       previousBalance: stmt.previousBalance,
       paymentAmount: stmt.paymentAmount,
       materialPrices: stmt.materialPrices,
       status: stmt.status,
-      notes: stmt.notes?.trim() || undefined,
+      notes: cleanNotes ?? undefined,
       rows: savedRows.sort((a, b) => a.sortOrder - b.sortOrder),
     }
 

@@ -1,5 +1,6 @@
 import type {
   AppData,
+  CrusherSourceKind,
   CrusherStatement,
   Material,
   Party,
@@ -486,6 +487,56 @@ export const STANDARD_CRUSHER_MATERIALS = [
   'بودرة سمسمية',
 ] as const
 
+export const STANDARD_QUARRY_MATERIALS = [
+  'رمل',
+  'تربة زلطية',
+  'كوالينا',
+  'تراب',
+  'حيبة',
+] as const
+
+export function inferCrusherSourceKind(
+  partyName?: string,
+  rows?: Array<{ materialName: string }>,
+): CrusherSourceKind {
+  const name = (partyName ?? '').trim()
+  if (/(محجر|مقلع)/.test(name) && !/(كسار|كسّار)/.test(name)) {
+    return 'quarry'
+  }
+  if (/(كسار|كسّار)/.test(name)) {
+    return 'crusher'
+  }
+  if (rows && rows.length > 0) {
+    const nonEmpty = rows.map((r) => r.materialName.trim()).filter(Boolean)
+    if (nonEmpty.length > 0) {
+      const crusherSet = new Set<string>(STANDARD_CRUSHER_MATERIALS)
+      const quarrySet = new Set<string>(STANDARD_QUARRY_MATERIALS)
+      const allNonCrusher = nonEmpty.every((m) => !crusherSet.has(m))
+      const hasQuarryMatch = nonEmpty.some(
+        (m) => quarrySet.has(m) || /(رمل|زلطي|كوالين|تراب|حيب|دبش)/.test(m),
+      )
+      if (allNonCrusher && hasQuarryMatch) {
+        return 'quarry'
+      }
+    }
+  }
+  return 'crusher'
+}
+
+export function formatWithdrawalsHeading(kind: CrusherSourceKind, partyName?: string): string {
+  const name = (partyName ?? '').trim()
+  if (!name) {
+    return kind === 'quarry' ? 'مسحوبات محجر' : 'مسحوبات كسّارة'
+  }
+  if (/^مسحوبات\s+/.test(name)) return name
+  if (kind === 'quarry') {
+    if (/^(محجر|مقلع)(?:\s|$)/.test(name)) return `مسحوبات ${name}`
+    return `مسحوبات محجر ${name}`
+  }
+  if (/^(كسارة|كسّارة)(?:\s|$)/.test(name)) return `مسحوبات ${name}`
+  return `مسحوبات كسّارة ${name}`
+}
+
 export interface CrusherMaterialSummaryRow {
   materialName: string
   cubic: number
@@ -506,7 +557,10 @@ export interface CrusherStatementSummary {
 }
 
 export function calcCrusherStatementSummary(
-  stmt: Pick<CrusherStatement, 'rows' | 'materialPrices' | 'previousBalance' | 'paymentAmount'>,
+  stmt: Pick<CrusherStatement, 'rows' | 'materialPrices' | 'previousBalance' | 'paymentAmount'> & {
+    sourceKind?: CrusherSourceKind
+    singleMaterialName?: string
+  },
 ): CrusherStatementSummary {
   const grouped = new Map<string, { cubic: number; count: number }>()
   for (const r of stmt.rows) {
@@ -522,12 +576,32 @@ export function calcCrusherStatementSummary(
     }
   }
 
-  const orderedNames: string[] = [...STANDARD_CRUSHER_MATERIALS]
-  for (const k of grouped.keys()) {
-    if (!orderedNames.includes(k)) orderedNames.push(k)
-  }
-  for (const k of Object.keys(stmt.materialPrices ?? {})) {
-    if (k.trim() && !orderedNames.includes(k.trim())) orderedNames.push(k.trim())
+  let orderedNames: string[]
+  if (stmt.sourceKind === 'quarry') {
+    orderedNames = []
+    const preferred = stmt.singleMaterialName?.trim()
+    if (preferred) orderedNames.push(preferred)
+    for (const k of grouped.keys()) {
+      if (!orderedNames.includes(k)) orderedNames.push(k)
+    }
+    if (orderedNames.length === 0) {
+      for (const [k, v] of Object.entries(stmt.materialPrices ?? {})) {
+        if (k.trim() && Number(v) > 0 && !orderedNames.includes(k.trim())) {
+          orderedNames.push(k.trim())
+        }
+      }
+    }
+    if (orderedNames.length === 0) {
+      orderedNames.push('رمل')
+    }
+  } else {
+    orderedNames = [...STANDARD_CRUSHER_MATERIALS]
+    for (const k of grouped.keys()) {
+      if (!orderedNames.includes(k)) orderedNames.push(k)
+    }
+    for (const k of Object.keys(stmt.materialPrices ?? {})) {
+      if (k.trim() && !orderedNames.includes(k.trim())) orderedNames.push(k.trim())
+    }
   }
 
   let totalCubic = 0
@@ -582,10 +656,13 @@ export interface CrusherReconciliationRow {
   key: string
   displayPlate: string
   ownerNames: string[]
+  crusherNames: string[]
   crusherTrips: number
   crusherMeters: number
   truckTrips: number
   truckMeters: number
+  siteTrips: number
+  siteMeters: number
   diffTrips: number // crusherTrips - truckTrips (>0 means shortage / missing from owner statement)
   diffMeters: number // crusherMeters - truckMeters
   status: ReconciliationStatus
@@ -612,8 +689,12 @@ export function buildCrusherReconciliation(
   truckStatements: TruckStatement[],
   parties: Party[],
   trucks: Truck[],
+  trips: Trip[] = [],
+  materials: Material[] = [],
 ): CrusherReconciliationSummary {
   const partyMap = new Map(parties.map((p) => [p.id, p.name]))
+  const truckById = new Map(trucks.map((t) => [t.id, t]))
+  const matMap = new Map(materials.map((m) => [m.id, m.name]))
   const truckOwnerByPlate = new Map<string, string>()
   for (const tr of trucks) {
     if (tr.supplierId) {
@@ -627,10 +708,13 @@ export function buildCrusherReconciliation(
   interface Bucket {
     displayPlate: string
     owners: Set<string>
+    crushers: Set<string>
     crusherTrips: number
     crusherMeters: number
     truckTrips: number
     truckMeters: number
+    siteTrips: number
+    siteMeters: number
     materials: Set<string>
     locations: Set<string>
   }
@@ -642,10 +726,13 @@ export function buildCrusherReconciliation(
       b = {
         displayPlate: displayPlate || key,
         owners: new Set<string>(),
+        crushers: new Set<string>(),
         crusherTrips: 0,
         crusherMeters: 0,
         truckTrips: 0,
         truckMeters: 0,
+        siteTrips: 0,
+        siteMeters: 0,
         materials: new Set<string>(),
         locations: new Set<string>(),
       }
@@ -659,6 +746,7 @@ export function buildCrusherReconciliation(
   // 1. Aggregate crusher statement receipts in range
   for (const cs of crusherStatements) {
     if (crusherPartyId && cs.partyId !== crusherPartyId) continue
+    const crusherName = partyMap.get(cs.partyId)
     for (const r of cs.rows) {
       if (from && r.receiptDate < from) continue
       if (to && r.receiptDate > to) continue
@@ -667,6 +755,7 @@ export function buildCrusherReconciliation(
       const b = ensureBucket(key, plateLabel)
       b.crusherTrips += 1
       b.crusherMeters += Number(r.cubic) || 0
+      if (crusherName) b.crushers.add(crusherName)
       if (r.materialName.trim()) b.materials.add(r.materialName.trim())
     }
   }
@@ -688,10 +777,32 @@ export function buildCrusherReconciliation(
       const rc = calcTruckStatementRow(r)
       b.truckTrips += Number(r.tripsCount) || 0
       b.truckMeters += rc.totalMeters
+      const crusherName = partyMap.get(r.crusherPartyId)
+      if (crusherName) b.crushers.add(crusherName)
       if (ownerName) b.owners.add(ownerName)
       if (r.materialName.trim()) b.materials.add(r.materialName.trim())
       if (r.location.trim()) b.locations.add(r.location.trim())
     }
+  }
+
+  // 3. Aggregate site/company trips linked to this crusher/quarry in range
+  for (const t of trips) {
+    if (!t.supplierId) continue
+    if (crusherPartyId && t.supplierId !== crusherPartyId) continue
+    if (from && t.date < from) continue
+    if (to && t.date > to) continue
+    const tr = truckById.get(t.truckId)
+    if (!tr) continue
+    const key = normalizePlateKey(tr.plate, tr.trailerPlate)
+    const plateLabel = tr.trailerPlate ? `${tr.plate}/${tr.trailerPlate}` : tr.plate
+    const b = ensureBucket(key, plateLabel)
+    b.siteTrips += 1
+    b.siteMeters += calcTrip(t).net
+    const crusherName = partyMap.get(t.supplierId)
+    if (crusherName) b.crushers.add(crusherName)
+    const matName = matMap.get(t.materialId)
+    if (matName) b.materials.add(matName)
+    if (t.location.trim()) b.locations.add(t.location.trim())
   }
 
   let totalCrusherTrips = 0
@@ -703,9 +814,10 @@ export function buildCrusherReconciliation(
 
   const rows: CrusherReconciliationRow[] = Array.from(buckets.entries()).map(([key, b]) => {
     const crusherMeters = round2(b.crusherMeters)
-    const truckMeters = round2(b.truckMeters)
-    const diffTrips = b.crusherTrips - b.truckTrips
-    const diffMeters = round2(crusherMeters - truckMeters)
+    const effectiveTruckTrips = b.truckTrips > 0 ? b.truckTrips : b.siteTrips
+    const effectiveTruckMeters = b.truckTrips > 0 ? round2(b.truckMeters) : round2(b.siteMeters)
+    const diffTrips = b.crusherTrips - effectiveTruckTrips
+    const diffMeters = round2(crusherMeters - effectiveTruckMeters)
 
     let status: ReconciliationStatus = 'matched'
     if (diffTrips > 0) status = 'shortage'
@@ -714,8 +826,8 @@ export function buildCrusherReconciliation(
 
     totalCrusherTrips += b.crusherTrips
     totalCrusherMeters += crusherMeters
-    totalTruckTrips += b.truckTrips
-    totalTruckMeters += truckMeters
+    totalTruckTrips += effectiveTruckTrips
+    totalTruckMeters += effectiveTruckMeters
     if (diffTrips > 0) {
       shortageTrips += diffTrips
       shortageMeters += Math.max(0, diffMeters)
@@ -725,10 +837,13 @@ export function buildCrusherReconciliation(
       key,
       displayPlate: b.displayPlate,
       ownerNames: Array.from(b.owners),
+      crusherNames: Array.from(b.crushers),
       crusherTrips: b.crusherTrips,
       crusherMeters,
-      truckTrips: b.truckTrips,
-      truckMeters,
+      truckTrips: effectiveTruckTrips,
+      truckMeters: effectiveTruckMeters,
+      siteTrips: b.siteTrips,
+      siteMeters: round2(b.siteMeters),
       diffTrips,
       diffMeters,
       status,

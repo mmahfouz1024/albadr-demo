@@ -23,12 +23,20 @@ import { useStore } from '../data/store'
 import {
   buildCrusherReconciliation,
   calcCrusherStatementSummary,
+  formatWithdrawalsHeading,
+  inferCrusherSourceKind,
   round2,
   STANDARD_CRUSHER_MATERIALS,
+  STANDARD_QUARRY_MATERIALS,
 } from '../lib/calc'
 import { exportCsv } from '../lib/exportCsv'
 import { formatDate, formatMoney, formatNumber, makeId } from '../lib/format'
-import type { CrusherStatement, CrusherStatementRow, StatementStatus } from '../types'
+import type {
+  CrusherSourceKind,
+  CrusherStatement,
+  CrusherStatementRow,
+  StatementStatus,
+} from '../types'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { AlBadrLogo } from '../components/AlBadrLogo'
 
@@ -50,6 +58,8 @@ interface RowDraft {
 interface EditorState {
   id?: string
   partyId: string
+  sourceKind: CrusherSourceKind
+  quarryMaterial: string
   periodFrom: string
   periodTo: string
   previousBalance: string
@@ -92,9 +102,19 @@ export function Crushers() {
   const partyMap = useMemo(() => new Map(data.parties.map((p) => [p.id, p])), [data.parties])
 
   const allMaterialOptions = useMemo(() => {
-    const set = new Set<string>(STANDARD_CRUSHER_MATERIALS)
+    const set = new Set<string>([...STANDARD_CRUSHER_MATERIALS, ...STANDARD_QUARRY_MATERIALS])
     for (const m of data.materials) {
       if (m.name.trim()) set.add(m.name.trim())
+    }
+    return Array.from(set)
+  }, [data.materials])
+
+  const quarryMaterialOptions = useMemo(() => {
+    const crusherSet = new Set<string>(STANDARD_CRUSHER_MATERIALS)
+    const set = new Set<string>(STANDARD_QUARRY_MATERIALS)
+    for (const m of data.materials) {
+      const name = m.name.trim()
+      if (name && !crusherSet.has(name)) set.add(name)
     }
     return Array.from(set)
   }, [data.materials])
@@ -107,6 +127,7 @@ export function Crushers() {
 
   // Quick-add crusher/quarry inline panel
   const [showQuickCrusher, setShowQuickCrusher] = useState(false)
+  const [quickKind, setQuickKind] = useState<CrusherSourceKind>('crusher')
   const [quickName, setQuickName] = useState('')
   const [quickPhone, setQuickPhone] = useState('')
   const [quickSaving, setQuickSaving] = useState(false)
@@ -152,11 +173,39 @@ export function Crushers() {
     [data.crusherStatements],
   )
 
+  const suggestSourceKind = useCallback(
+    (partyId: string): CrusherSourceKind => {
+      const prev = data.crusherStatements
+        .filter((s) => s.partyId === partyId)
+        .sort((a, b) => b.periodTo.localeCompare(a.periodTo))
+      if (prev[0]?.sourceKind) return prev[0].sourceKind
+      return inferCrusherSourceKind(partyMap.get(partyId)?.name)
+    },
+    [data.crusherStatements, partyMap],
+  )
+
+  const suggestQuarryMaterial = useCallback(
+    (partyId: string): string => {
+      const prev = data.crusherStatements
+        .filter((s) => s.partyId === partyId)
+        .sort((a, b) => b.periodTo.localeCompare(a.periodTo))
+      const crusherSet = new Set<string>(STANDARD_CRUSHER_MATERIALS)
+      const prevMat = prev[0]?.rows[0]?.materialName?.trim()
+      if (prevMat && !crusherSet.has(prevMat)) return prevMat
+      return 'رمل'
+    },
+    [data.crusherStatements],
+  )
+
   const [editor, setEditor] = useState<EditorState>(() => {
     const initialParty = suppliers[0]?.id ?? ''
+    const initialKind = inferCrusherSourceKind(partyMap.get(initialParty)?.name)
+    const initialMat = initialKind === 'quarry' ? 'رمل' : 'سن 1.5'
     const defaultAccount = data.company.name
     return {
       partyId: initialParty,
+      sourceKind: initialKind,
+      quarryMaterial: 'رمل',
       periodFrom: monthStart,
       periodTo: today,
       previousBalance: '0',
@@ -164,21 +213,37 @@ export function Crushers() {
       materialPrices: {},
       status: 'open',
       notes: '',
-      rows: [emptyRow(today, 'سن 1.5', defaultAccount)],
+      rows: [emptyRow(today, initialMat, defaultAccount)],
     }
   })
 
   useEffect(() => {
     if (!editor.partyId && !editor.id && suppliers[0]?.id) {
       const pid = suppliers[0].id
+      const nextKind = suggestSourceKind(pid)
+      const nextQuarryMat = suggestQuarryMaterial(pid)
       setEditor((prev) => ({
         ...prev,
         partyId: pid,
+        sourceKind: nextKind,
+        quarryMaterial: nextQuarryMat,
         previousBalance: String(suggestPreviousBalance(pid)),
         materialPrices: suggestMaterialPrices(pid),
+        rows:
+          nextKind === 'quarry'
+            ? prev.rows.map((r) => ({ ...r, materialName: nextQuarryMat }))
+            : prev.rows,
       }))
     }
-  }, [suppliers, editor.partyId, editor.id, suggestPreviousBalance, suggestMaterialPrices])
+  }, [
+    suppliers,
+    editor.partyId,
+    editor.id,
+    suggestPreviousBalance,
+    suggestMaterialPrices,
+    suggestSourceKind,
+    suggestQuarryMaterial,
+  ])
 
   useEffect(() => {
     if (activeTab === 'statement' && viewMode === 'view' && pendingPrintRef.current) {
@@ -202,8 +267,13 @@ export function Crushers() {
 
   const openNewStatement = (presetPartyId?: string) => {
     const pid = presetPartyId || suppliers[0]?.id || ''
+    const nextKind = pid ? suggestSourceKind(pid) : 'crusher'
+    const nextQuarryMat = pid ? suggestQuarryMaterial(pid) : 'رمل'
+    const initialMat = nextKind === 'quarry' ? nextQuarryMat : 'سن 1.5'
     setEditor({
       partyId: pid,
+      sourceKind: nextKind,
+      quarryMaterial: nextQuarryMat,
       periodFrom: monthStart,
       periodTo: today,
       previousBalance: pid ? String(suggestPreviousBalance(pid)) : '0',
@@ -211,7 +281,7 @@ export function Crushers() {
       materialPrices: pid ? suggestMaterialPrices(pid) : {},
       status: 'open',
       notes: '',
-      rows: [emptyRow(today, 'سن 1.5', data.company.name)],
+      rows: [emptyRow(today, initialMat, data.company.name)],
     })
     setFeedback(null)
     setViewMode('edit')
@@ -223,9 +293,15 @@ export function Crushers() {
     for (const [k, v] of Object.entries(stmt.materialPrices ?? {})) {
       prices[k] = v ? String(v) : ''
     }
+    const kind = stmt.sourceKind ?? inferCrusherSourceKind(partyMap.get(stmt.partyId)?.name, stmt.rows)
+    const firstRowMat = stmt.rows[0]?.materialName?.trim()
+    const priceKey = Object.keys(prices).find((k) => Number(prices[k]) > 0)
+    const quarryMat = firstRowMat || priceKey || 'رمل'
     setEditor({
       id: stmt.id,
       partyId: stmt.partyId,
+      sourceKind: kind,
+      quarryMaterial: quarryMat,
       periodFrom: stmt.periodFrom,
       periodTo: stmt.periodTo,
       previousBalance: String(stmt.previousBalance),
@@ -252,12 +328,76 @@ export function Crushers() {
   }
 
   const handleSelectCrusher = (nextPartyId: string) => {
-    setEditor((prev) => ({
-      ...prev,
-      partyId: nextPartyId,
-      previousBalance: prev.id ? prev.previousBalance : String(suggestPreviousBalance(nextPartyId)),
-      materialPrices: prev.id ? prev.materialPrices : suggestMaterialPrices(nextPartyId),
-    }))
+    setEditor((prev) => {
+      if (prev.id) {
+        return { ...prev, partyId: nextPartyId }
+      }
+      const nextKind = suggestSourceKind(nextPartyId)
+      const nextQuarryMat = suggestQuarryMaterial(nextPartyId)
+      return {
+        ...prev,
+        partyId: nextPartyId,
+        sourceKind: nextKind,
+        quarryMaterial: nextQuarryMat,
+        previousBalance: String(suggestPreviousBalance(nextPartyId)),
+        materialPrices: suggestMaterialPrices(nextPartyId),
+        rows:
+          nextKind === 'quarry'
+            ? prev.rows.map((r) => ({ ...r, materialName: nextQuarryMat }))
+            : prev.rows.map((r) =>
+                !r.cubic && !r.receiptNo && r.materialName === 'رمل'
+                  ? { ...r, materialName: 'سن 1.5' }
+                  : r,
+              ),
+      }
+    })
+  }
+
+  const handleChangeSourceKind = (nextKind: CrusherSourceKind) => {
+    setEditor((prev) => {
+      if (prev.sourceKind === nextKind) return prev
+      if (nextKind === 'quarry') {
+        const crusherSet = new Set<string>(STANDARD_CRUSHER_MATERIALS)
+        const existingMat = prev.quarryMaterial.trim()
+        const targetMat =
+          existingMat && !crusherSet.has(existingMat)
+            ? existingMat
+            : suggestQuarryMaterial(prev.partyId) || 'رمل'
+        return {
+          ...prev,
+          sourceKind: 'quarry',
+          quarryMaterial: targetMat,
+          rows: prev.rows.map((r) => ({ ...r, materialName: targetMat })),
+        }
+      }
+      return {
+        ...prev,
+        sourceKind: 'crusher',
+        rows:
+          prev.rows.length === 1 && !prev.rows[0].cubic && !prev.rows[0].receiptNo
+            ? [{ ...prev.rows[0], materialName: 'سن 1.5' }]
+            : prev.rows,
+      }
+    })
+  }
+
+  const handleChangeQuarryMaterial = (nextMaterial: string) => {
+    setEditor((prev) => {
+      const oldMat = prev.quarryMaterial.trim()
+      const nextTrim = nextMaterial
+      const nextPrices = { ...prev.materialPrices }
+      if (oldMat && nextTrim.trim() && oldMat !== nextTrim.trim()) {
+        if (nextPrices[oldMat] && !nextPrices[nextTrim.trim()]) {
+          nextPrices[nextTrim.trim()] = nextPrices[oldMat]
+        }
+      }
+      return {
+        ...prev,
+        quarryMaterial: nextTrim,
+        materialPrices: nextPrices,
+        rows: prev.rows.map((r) => ({ ...r, materialName: nextTrim || 'رمل' })),
+      }
+    })
   }
 
   const handleQuickAddCrusher = async () => {
@@ -282,7 +422,17 @@ export function Crushers() {
         setEditor((prev) => ({
           ...prev,
           partyId: saved.id,
+          sourceKind: quickKind,
+          quarryMaterial: quickKind === 'quarry' ? 'رمل' : prev.quarryMaterial,
           previousBalance: '0',
+          rows:
+            quickKind === 'quarry'
+              ? prev.rows.map((r) => ({ ...r, materialName: 'رمل' }))
+              : prev.rows.map((r) =>
+                  !r.cubic && !r.receiptNo && r.materialName === 'رمل'
+                    ? { ...r, materialName: 'سن 1.5' }
+                    : r,
+                ),
         }))
       }
       setQuickName('')
@@ -290,7 +440,7 @@ export function Crushers() {
       setShowQuickCrusher(false)
       setFeedback({
         type: 'success',
-        text: `تمت إضافة "${saved.name}" واختيارها مباشرة.`,
+        text: `تمت إضافة "${saved.name}" (${quickKind === 'quarry' ? 'محجر' : 'كسّارة'}) واختيارها مباشرة.`,
       })
     } catch (err) {
       setQuickError(err instanceof Error ? err.message : 'تعذر إضافة الكسّارة / المحجر.')
@@ -340,7 +490,10 @@ export function Crushers() {
             tractorPlate: '',
             trailerPlate: '',
             cubic: '',
-            materialName: base?.materialName || 'سن 1.5',
+            materialName:
+              editor.sourceKind === 'quarry'
+                ? editor.quarryMaterial.trim() || 'رمل'
+                : base?.materialName || 'سن 1.5',
           }
 
     const nextRows = [...editor.rows]
@@ -350,23 +503,22 @@ export function Crushers() {
     setEditor((prev) => ({ ...prev, rows: nextRows }))
   }
 
-  const parsedRows: CrusherStatementRow[] = useMemo(
-    () =>
-      editor.rows.map((r, idx) => ({
-        id: r.id,
-        sortOrder: idx + 1,
-        serialNo: r.serialNo.trim() || undefined,
-        receiptDate: r.receiptDate || editor.periodTo || today,
-        receiptNo: r.receiptNo.trim() || undefined,
-        accountName: r.accountName.trim() || undefined,
-        truckId: r.truckId || undefined,
-        tractorPlate: r.tractorPlate.trim(),
-        trailerPlate: r.trailerPlate.trim() || undefined,
-        cubic: Number(r.cubic) || 0,
-        materialName: r.materialName.trim() || 'سن 1.5',
-      })),
-    [editor.rows, editor.periodTo, today],
-  )
+  const parsedRows: CrusherStatementRow[] = useMemo(() => {
+    const quarryMat = editor.quarryMaterial.trim() || 'رمل'
+    return editor.rows.map((r, idx) => ({
+      id: r.id,
+      sortOrder: idx + 1,
+      serialNo: r.serialNo.trim() || undefined,
+      receiptDate: r.receiptDate || editor.periodTo || today,
+      receiptNo: r.receiptNo.trim() || undefined,
+      accountName: r.accountName.trim() || undefined,
+      truckId: r.truckId || undefined,
+      tractorPlate: r.tractorPlate.trim(),
+      trailerPlate: r.trailerPlate.trim() || undefined,
+      cubic: Number(r.cubic) || 0,
+      materialName: editor.sourceKind === 'quarry' ? quarryMat : r.materialName.trim() || 'سن 1.5',
+    }))
+  }, [editor.rows, editor.periodTo, editor.sourceKind, editor.quarryMaterial, today])
 
   const numericPrices = useMemo(() => {
     const map: Record<string, number> = {}
@@ -384,9 +536,27 @@ export function Crushers() {
         materialPrices: numericPrices,
         previousBalance: Number(editor.previousBalance) || 0,
         paymentAmount: Number(editor.paymentAmount) || 0,
+        sourceKind: editor.sourceKind,
+        singleMaterialName: editor.sourceKind === 'quarry' ? editor.quarryMaterial : undefined,
       }),
-    [parsedRows, numericPrices, editor.previousBalance, editor.paymentAmount],
+    [
+      parsedRows,
+      numericPrices,
+      editor.previousBalance,
+      editor.paymentAmount,
+      editor.sourceKind,
+      editor.quarryMaterial,
+    ],
   )
+
+  const visibleMaterialRows = useMemo(() => {
+    if (editor.sourceKind === 'quarry') return summary.materialRows
+    if (viewMode === 'view') {
+      const active = summary.materialRows.filter((m) => m.cubic > 0 || m.price > 0)
+      return active.length > 0 ? active : summary.materialRows
+    }
+    return summary.materialRows
+  }, [editor.sourceKind, viewMode, summary.materialRows])
 
   const handleSave = async (afterAction: 'view' | 'print' = 'view') => {
     if (!editor.partyId) {
@@ -404,6 +574,7 @@ export function Crushers() {
       const saved = await saveCrusherStatement({
         id: editor.id,
         partyId: editor.partyId,
+        sourceKind: editor.sourceKind,
         periodFrom: editor.periodFrom,
         periodTo: editor.periodTo,
         previousBalance: Number(editor.previousBalance) || 0,
@@ -415,11 +586,14 @@ export function Crushers() {
       })
       if (afterAction === 'print') pendingPrintRef.current = true
       openExistingStatement(saved, 'view')
-      setFeedback({ type: 'success', text: 'تم حفظ كشف الكسّارة / المحجر بنجاح في قاعدة البيانات.' })
+      setFeedback({
+        type: 'success',
+        text: `تم حفظ مستخلص ${formatWithdrawalsHeading(saved.sourceKind, partyMap.get(saved.partyId)?.name)} بنجاح.`,
+      })
     } catch (err) {
       setFeedback({
         type: 'error',
-        text: err instanceof Error ? err.message : 'تعذر حفظ كشف الكسّارة.',
+        text: err instanceof Error ? err.message : 'تعذر حفظ الكشف.',
       })
     } finally {
       setSaving(false)
@@ -427,23 +601,29 @@ export function Crushers() {
   }
 
   const selectedCrusher = partyMap.get(editor.partyId)
+  const withdrawalsHeading = formatWithdrawalsHeading(editor.sourceKind, selectedCrusher?.name)
+  const sourceLabel = editor.sourceKind === 'quarry' ? 'المحجر' : 'الكسّارة'
 
   const handleExportStatementCsv = () => {
-    const name = selectedCrusher?.name ?? 'crusher'
-    const headers = ['مسلسل', 'التاريخ', 'رقم الإيصال', 'العميل / الحساب', 'بابور', 'مقطورة', 'التكعيب', 'النوع']
-    const rows: Array<Array<string | number>> = parsedRows.map((r, i) => [
-      r.serialNo || String(i + 1),
-      formatDate(r.receiptDate),
-      r.receiptNo ?? '',
-      r.accountName ?? '',
-      r.tractorPlate,
-      r.trailerPlate ?? '',
-      r.cubic,
-      r.materialName,
-    ])
+    const name = selectedCrusher?.name ?? editor.sourceKind
+    const headers = ['مسلسل', 'التاريخ', 'رقم الإيصال', 'العميل / الحساب', 'بابور', 'مقطورة', 'التكعيب (م3)', 'النوع']
+    const rows: Array<Array<string | number>> = [
+      [withdrawalsHeading, `الفترة من ${formatDate(editor.periodFrom)} إلى ${formatDate(editor.periodTo)}`, 'التعامل بالمتر المكعب (م3)'],
+      [],
+      ...parsedRows.map((r, i) => [
+        r.serialNo || String(i + 1),
+        formatDate(r.receiptDate),
+        r.receiptNo ?? '',
+        r.accountName ?? '',
+        r.tractorPlate,
+        r.trailerPlate ?? '',
+        r.cubic,
+        r.materialName,
+      ]),
+    ]
     rows.push([])
-    rows.push(['ملخص الأصناف', 'الكمية', 'السعر', 'الإجمالي'])
-    for (const m of summary.materialRows) {
+    rows.push(['ملخص الأصناف', 'الكمية (م3)', 'سعر المتر (ج.م)', 'الإجمالي (ج.م)'])
+    for (const m of visibleMaterialRows) {
       if (m.cubic > 0 || m.price > 0) {
         rows.push([m.materialName, m.cubic, m.price, m.total])
       }
@@ -455,16 +635,19 @@ export function Crushers() {
       rows.push(['المدفوع', '', '', summary.paymentAmount])
       rows.push(['المتبقي', '', '', summary.remaining])
     }
-    exportCsv(`crusher-${name}-${editor.periodFrom}-to-${editor.periodTo}.csv`, headers, rows)
+    exportCsv(`${editor.sourceKind}-${name}-${editor.periodFrom}-to-${editor.periodTo}.csv`, headers, rows)
   }
 
   const handleWhatsAppStatement = () => {
     const lines = [
       `*${data.company.name}*`,
-      `كشف حساب كسّارة / محجر: ${selectedCrusher?.name ?? '—'}`,
+      `*${withdrawalsHeading}*`,
       `الفترة: من ${formatDate(editor.periodFrom)} إلى ${formatDate(editor.periodTo)}`,
       `عدد الإيصالات: ${summary.totalTrips} (${formatNumber(summary.totalCubic)} م3)`,
       `------------------`,
+      ...visibleMaterialRows
+        .filter((m) => m.cubic > 0)
+        .map((m) => `${m.materialName}: ${formatNumber(m.cubic)} م3 × ${formatMoney(m.price)} = ${formatMoney(m.total)} ج.م`),
       `إجمالي الفترة: ${formatMoney(summary.periodTotal)} ج.م`,
       `رصيد سابق: ${formatMoney(summary.previousBalance)} ج.م`,
       `الإجمالي الكلي: ${formatMoney(summary.grandTotal)} ج.م`,
@@ -489,20 +672,33 @@ export function Crushers() {
         data.truckStatements,
         data.parties,
         data.trucks,
+        data.trips,
+        data.materials,
       ),
-    [recPartyId, recFrom, recTo, data.crusherStatements, data.truckStatements, data.parties, data.trucks],
+    [
+      recPartyId,
+      recFrom,
+      recTo,
+      data.crusherStatements,
+      data.truckStatements,
+      data.parties,
+      data.trucks,
+      data.trips,
+      data.materials,
+    ],
   )
 
   const handleExportRecCsv = () => {
     const headers = [
       'السيارة',
       'صاحب العجل',
-      'نقلات الكسارة',
-      'أمتار الكسارة',
-      'نقلات أصحاب العجل',
-      'أمتار أصحاب العجل',
+      'الكسّارة / المحجر',
+      'نقلات الكسارة / المحجر',
+      'أمتار الكسارة / المحجر (م3)',
+      'النقلات المسلّمة (العجل / المواقع)',
+      'الأمتار المسلّمة (م3)',
       'فرق النقلات (العجز)',
-      'فرق الأمتار',
+      'فرق الأمتار (م3)',
       'الحالة',
       'الأصناف',
       'المواقع',
@@ -510,6 +706,7 @@ export function Crushers() {
     const rows = recSummary.rows.map((r) => [
       r.displayPlate,
       r.ownerNames.join(' / ') || '—',
+      r.crusherNames.join(' / ') || '—',
       r.crusherTrips,
       r.crusherMeters,
       r.truckTrips,
@@ -517,7 +714,7 @@ export function Crushers() {
       r.diffTrips,
       r.diffMeters,
       r.status === 'shortage'
-        ? `عجز ${r.diffTrips} نقلة`
+        ? `عجز ${r.diffTrips} نقلة مسلّبة`
         : r.status === 'surplus'
           ? `زيادة ${Math.abs(r.diffTrips)} نقلة`
           : r.status === 'cubic_diff'
@@ -538,8 +735,34 @@ export function Crushers() {
 
   const quickCrusherBox = showQuickCrusher && canWrite && (
     <div className="mt-2 rounded-xl border border-emerald-200 bg-emerald-50/70 p-2.5 space-y-2">
-      <div className="text-[11px] font-extrabold text-emerald-950">
-        إضافة كسّارة / محجر رملة أو تراب جديد:
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="text-[11px] font-extrabold text-emerald-950">
+          إضافة كسّارة أو محجر جديد:
+        </div>
+        <div className="inline-flex rounded-lg border border-emerald-300 bg-white p-0.5">
+          <button
+            type="button"
+            onClick={() => setQuickKind('crusher')}
+            className={`px-2.5 py-0.5 rounded-md text-[11px] font-bold transition-colors ${
+              quickKind === 'crusher'
+                ? 'bg-emerald-700 text-white'
+                : 'text-slate-600 hover:text-emerald-900'
+            }`}
+          >
+            كسّارة
+          </button>
+          <button
+            type="button"
+            onClick={() => setQuickKind('quarry')}
+            className={`px-2.5 py-0.5 rounded-md text-[11px] font-bold transition-colors ${
+              quickKind === 'quarry'
+                ? 'bg-amber-600 text-white'
+                : 'text-slate-600 hover:text-amber-900'
+            }`}
+          >
+            محجر
+          </button>
+        </div>
       </div>
       {quickError && (
         <div className="text-[11px] font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2 py-1">
@@ -551,7 +774,11 @@ export function Crushers() {
           type="text"
           value={quickName}
           onChange={(e) => setQuickName(e.target.value)}
-          placeholder="مثال: كسارة النور / محجر رمل برج العرب *"
+          placeholder={
+            quickKind === 'quarry'
+              ? 'مثال: محجر رمل برج العرب *'
+              : 'مثال: كسارة سعد البس *'
+          }
           className="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
         />
         <input
@@ -652,6 +879,11 @@ export function Crushers() {
           <option key={m} value={m} />
         ))}
       </datalist>
+      <datalist id="quarry-materials-list">
+        {quarryMaterialOptions.map((m) => (
+          <option key={m} value={m} />
+        ))}
+      </datalist>
 
       {/* ============== TAB 1: GREEN CRUSHER / QUARRY STATEMENT ============== */}
       {activeTab === 'statement' && (
@@ -660,10 +892,12 @@ export function Crushers() {
             <div>
               <h2 className="text-xl sm:text-2xl font-extrabold text-emerald-900 flex items-center gap-2">
                 <Mountain className="w-6 h-6" />
-                كشف حساب الكسّارة / المحجر
+                {withdrawalsHeading}
               </h2>
               <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-                نفس نموذج الكشف الأخضر — تجميعة الأصناف أوتوماتيك فوق وتفاصيل الإيصالات تحت
+                {editor.sourceKind === 'quarry'
+                  ? 'وضع المحجر: خامة واحدة بالمتر (م3) مع نفس جدول الإيصالات والسيريال والمطابقة'
+                  : 'وضع الكسّارة: خامات متعددة بالمتر (م3) مع تجميعة تلقائية وتفاصيل الإيصالات'}
               </p>
             </div>
             <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
@@ -731,11 +965,74 @@ export function Crushers() {
 
           {viewMode === 'edit' && (
             <div className="no-print bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-3">
+              {/* Source Kind Toggle + Quarry Single-Material Picker */}
+              <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 pb-3 border-b border-slate-100">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-extrabold text-slate-600">نوع المستخلص:</span>
+                  <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1">
+                    <button
+                      type="button"
+                      onClick={() => handleChangeSourceKind('crusher')}
+                      className={`px-3.5 py-1.5 rounded-lg text-xs font-extrabold transition-all ${
+                        editor.sourceKind === 'crusher'
+                          ? 'bg-emerald-700 text-white shadow-sm'
+                          : 'text-slate-600 hover:text-emerald-900'
+                      }`}
+                    >
+                      كسّارة (أصناف متعددة)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleChangeSourceKind('quarry')}
+                      className={`px-3.5 py-1.5 rounded-lg text-xs font-extrabold transition-all ${
+                        editor.sourceKind === 'quarry'
+                          ? 'bg-amber-600 text-white shadow-sm'
+                          : 'text-slate-600 hover:text-amber-900'
+                      }`}
+                    >
+                      محجر (خامة واحدة)
+                    </button>
+                  </div>
+                </div>
+
+                {editor.sourceKind === 'quarry' && (
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                    <span className="text-xs font-extrabold text-amber-900 whitespace-nowrap">
+                      خامة المحجر (بالمتر م3):
+                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {STANDARD_QUARRY_MATERIALS.map((mat) => (
+                        <button
+                          key={mat}
+                          type="button"
+                          onClick={() => handleChangeQuarryMaterial(mat)}
+                          className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition-colors ${
+                            editor.quarryMaterial.trim() === mat
+                              ? 'bg-amber-600 text-white border-amber-700'
+                              : 'bg-amber-50/70 text-amber-900 border-amber-200 hover:bg-amber-100'
+                          }`}
+                        >
+                          {mat}
+                        </button>
+                      ))}
+                      <input
+                        type="text"
+                        list="quarry-materials-list"
+                        value={editor.quarryMaterial}
+                        onChange={(e) => handleChangeQuarryMaterial(e.target.value)}
+                        placeholder="خامة أخرى..."
+                        className="w-28 border border-amber-300 rounded-lg px-2 py-1 text-xs font-bold bg-white focus:ring-2 focus:ring-amber-500 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
                 <div className="lg:col-span-2">
                   <div className="flex items-center justify-between gap-2 mb-1">
                     <label className="block text-xs font-bold text-slate-600">
-                      اسم الكسّارة / المحجر *
+                      اسم {sourceLabel} *
                     </label>
                     <button
                       type="button"
@@ -807,7 +1104,9 @@ export function Crushers() {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">المدفوع للكسّارة (ج.م)</label>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">
+                    المدفوع لـ{sourceLabel} (ج.م)
+                  </label>
                   <input
                     type="number"
                     step="0.01"
@@ -835,11 +1134,27 @@ export function Crushers() {
           <div className="print-container bg-white rounded-2xl border-2 border-emerald-900 shadow-sm p-4 sm:p-6 space-y-5">
             {/* Green Header Band */}
             <div className="border-2 border-emerald-900 rounded-xl overflow-hidden">
+              {/* Prominent Withdrawals Banner Title */}
+              <div className="bg-emerald-900 text-white px-4 py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 text-center sm:text-right">
+                <div className="text-base sm:text-xl font-extrabold tracking-tight">
+                  {withdrawalsHeading}
+                </div>
+                <span className="inline-flex items-center justify-center self-center sm:self-auto px-2.5 py-0.5 rounded-full bg-white/15 border border-white/25 text-[11px] font-bold">
+                  التعامل بالمتر المكعب (م3)
+                </span>
+              </div>
               <div className="bg-emerald-200/80 grid grid-cols-1 sm:grid-cols-3 items-center divide-y sm:divide-y-0 sm:divide-x sm:divide-x-reverse divide-emerald-900">
                 <div className="px-4 py-2.5 text-center sm:text-right">
-                  <div className="text-[11px] font-bold text-emerald-900/80">كشف حساب :-</div>
-                  <div className="text-base sm:text-lg font-extrabold text-emerald-950">
+                  <div className="text-[11px] font-bold text-emerald-900/80">
+                    {editor.sourceKind === 'quarry' ? 'المحجر / الخامة :-' : 'الكسّارة :-'}
+                  </div>
+                  <div className="text-sm sm:text-base font-extrabold text-emerald-950">
                     {selectedCrusher?.name ?? '—'}
+                    {editor.sourceKind === 'quarry' && (
+                      <span className="mr-1.5 inline-block px-2 py-0.5 rounded-md bg-amber-100 border border-amber-300 text-amber-900 text-[11px] font-extrabold">
+                        {editor.quarryMaterial.trim() || 'رمل'}
+                      </span>
+                    )}
                   </div>
                 </div>
                 <div className="px-4 py-2 text-center bg-emerald-100/70">
@@ -869,12 +1184,12 @@ export function Crushers() {
                   <tr>
                     <th className="py-1.5 px-3 border border-emerald-900 text-right font-extrabold">النوع</th>
                     <th className="py-1.5 px-3 border border-emerald-900 text-center font-extrabold">الكمية (م3)</th>
-                    <th className="py-1.5 px-3 border border-emerald-900 text-center font-extrabold">السعر</th>
-                    <th className="py-1.5 px-3 border border-emerald-900 text-left font-extrabold">الإجمالي</th>
+                    <th className="py-1.5 px-3 border border-emerald-900 text-center font-extrabold">سعر المتر (ج.م)</th>
+                    <th className="py-1.5 px-3 border border-emerald-900 text-left font-extrabold">الإجمالي (ج.م)</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {summary.materialRows.map((m) => (
+                  {visibleMaterialRows.map((m) => (
                     <tr key={m.materialName} className={m.cubic > 0 ? 'bg-white' : 'bg-slate-50/60'}>
                       <td className="py-1.5 px-3 border border-emerald-900 font-bold text-emerald-950 whitespace-nowrap">
                         {m.materialName}
@@ -1087,11 +1402,22 @@ export function Crushers() {
                       </div>
                       <input
                         type="text"
-                        list="crusher-materials-list"
-                        value={r.materialName}
-                        onChange={(e) => updateRow(r.id, { materialName: e.target.value })}
-                        placeholder="النوع (سن 1.5 / طبقة / رمل...)"
-                        className="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-xs bg-white font-semibold"
+                        list={editor.sourceKind === 'quarry' ? 'quarry-materials-list' : 'crusher-materials-list'}
+                        value={editor.sourceKind === 'quarry' ? editor.quarryMaterial : r.materialName}
+                        onChange={(e) =>
+                          editor.sourceKind === 'quarry'
+                            ? handleChangeQuarryMaterial(e.target.value)
+                            : updateRow(r.id, { materialName: e.target.value })
+                        }
+                        readOnly={editor.sourceKind === 'quarry'}
+                        placeholder={
+                          editor.sourceKind === 'quarry'
+                            ? 'خامة المحجر المحددة بالأعلى'
+                            : 'النوع (سن 1.5 / طبقة / رمل...)'
+                        }
+                        className={`w-full border border-slate-300 rounded-lg px-2 py-1.5 text-xs font-semibold ${
+                          editor.sourceKind === 'quarry' ? 'bg-amber-50 text-amber-950' : 'bg-white'
+                        }`}
                       />
                     </div>
                   ),
@@ -1108,7 +1434,7 @@ export function Crushers() {
                       <th className="py-1.5 px-2 border border-emerald-900 text-center font-extrabold whitespace-nowrap">رقم الإيصال</th>
                       <th className="py-1.5 px-2 border border-emerald-900 text-center font-extrabold whitespace-nowrap">العميل / الحساب</th>
                       <th className="py-1.5 px-2 border border-emerald-900 text-center font-extrabold whitespace-nowrap">رقم السيارة</th>
-                      <th className="py-1.5 px-2 border border-emerald-900 text-center font-extrabold whitespace-nowrap">التكعيب</th>
+                      <th className="py-1.5 px-2 border border-emerald-900 text-center font-extrabold whitespace-nowrap">التكعيب (م3)</th>
                       <th className="py-1.5 px-2 border border-emerald-900 text-center font-extrabold whitespace-nowrap">النوع</th>
                       {viewMode === 'edit' && (
                         <th className="no-print py-1.5 px-1.5 border border-emerald-900 text-center font-extrabold whitespace-nowrap">
@@ -1222,25 +1548,43 @@ export function Crushers() {
                               min="0"
                               value={r.cubic}
                               onChange={(e) => updateRow(r.id, { cubic: e.target.value })}
+                              onKeyDown={(e) => {
+                                if (
+                                  editor.sourceKind === 'quarry' &&
+                                  e.key === 'Enter' &&
+                                  !e.shiftKey &&
+                                  !e.ctrlKey &&
+                                  !e.altKey
+                                ) {
+                                  e.preventDefault()
+                                  addRowBelow(r.id, 'inherit')
+                                }
+                              }}
                               placeholder="م3"
                               className="w-full border border-slate-300 rounded px-1 py-1 text-xs text-center tabular-nums font-bold"
                             />
                           </td>
                           <td className="p-1 border border-emerald-900 min-w-[110px]">
-                            <input
-                              type="text"
-                              list="crusher-materials-list"
-                              value={r.materialName}
-                              onChange={(e) => updateRow(r.id, { materialName: e.target.value })}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.altKey) {
-                                  e.preventDefault()
-                                  addRowBelow(r.id, 'inherit')
-                                }
-                              }}
-                              placeholder="سن 1.5 (Enter)"
-                              className="w-full border border-slate-300 rounded px-1.5 py-1 text-xs text-center font-semibold focus:ring-2 focus:ring-emerald-500 focus:outline-none"
-                            />
+                            {editor.sourceKind === 'quarry' ? (
+                              <span className="inline-block w-full rounded bg-amber-50 border border-amber-200 px-1.5 py-1 text-xs text-center font-bold text-amber-950">
+                                {editor.quarryMaterial.trim() || 'رمل'}
+                              </span>
+                            ) : (
+                              <input
+                                type="text"
+                                list="crusher-materials-list"
+                                value={r.materialName}
+                                onChange={(e) => updateRow(r.id, { materialName: e.target.value })}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.altKey) {
+                                    e.preventDefault()
+                                    addRowBelow(r.id, 'inherit')
+                                  }
+                                }}
+                                placeholder="سن 1.5 (Enter)"
+                                className="w-full border border-slate-300 rounded px-1.5 py-1 text-xs text-center font-semibold focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                              />
+                            )}
                           </td>
                           <td className="no-print p-1 border border-emerald-900 text-center whitespace-nowrap">
                             <div className="inline-flex items-center gap-0.5">
@@ -1289,7 +1633,10 @@ export function Crushers() {
                   </button>
                   <span className="hidden md:inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-500">
                     <Zap className="w-3.5 h-3.5 text-amber-500" />
-                    اضغط <kbd className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-300 text-slate-700 font-mono text-[10px]">Enter</kbd> في خانة النوع لإضافة إيصال جديد فوراً
+                    اضغط <kbd className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-300 text-slate-700 font-mono text-[10px]">Enter</kbd>{' '}
+                    {editor.sourceKind === 'quarry'
+                      ? 'في خانة التكعيب لإضافة إيصال جديد فوراً'
+                      : 'في خانة النوع لإضافة إيصال جديد فوراً'}
                   </span>
                 </div>
               )}
@@ -1302,7 +1649,9 @@ export function Crushers() {
                 <div className="border-t border-black pt-1">................................</div>
               </div>
               <div>
-                <div className="font-bold mb-8">مندوب الكسّارة / المحجر</div>
+                <div className="font-bold mb-8">
+                  {editor.sourceKind === 'quarry' ? 'مندوب المحجر' : 'مندوب الكسّارة'}
+                </div>
                 <div className="border-t border-black pt-1">................................</div>
               </div>
               <div>
@@ -1324,7 +1673,7 @@ export function Crushers() {
                 مطابقة الكسّارات وكشف المسلبات (العجز)
               </h2>
               <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-                مقارنة تلقائية عربية بعربية بين إيصالات الكسّارة/المحجر والنقلات المسجلة لأصحاب العجل
+                مقارنة تلقائية عربية بعربية بين مسحوبات الكسّارة/المحجر والنقلات المسجلة لأصحاب العجل والمواقع (الشركات)
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -1512,13 +1861,13 @@ export function Crushers() {
                       </div>
                       <div className="grid grid-cols-3 gap-1.5 bg-white/80 rounded-lg p-2 border border-slate-200 text-center text-xs">
                         <div>
-                          <div className="text-[10px] text-slate-400">الكسّارة</div>
+                          <div className="text-[10px] text-slate-400">الكسّارة / المحجر</div>
                           <div className="font-bold tabular-nums">
                             {r.crusherTrips} ({formatNumber(r.crusherMeters)})
                           </div>
                         </div>
                         <div>
-                          <div className="text-[10px] text-slate-400">أصحاب العجل</div>
+                          <div className="text-[10px] text-slate-400">المسلّم (عجل/مواقع)</div>
                           <div className="font-bold tabular-nums">
                             {r.truckTrips} ({formatNumber(r.truckMeters)})
                           </div>
@@ -1536,6 +1885,21 @@ export function Crushers() {
                           </div>
                         </div>
                       </div>
+                      <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-slate-600">
+                        {!recPartyId && r.crusherNames.length > 0 && (
+                          <span>
+                            <strong>المصدر:</strong> {r.crusherNames.join(' / ')}
+                          </span>
+                        )}
+                        <span>
+                          <strong>الأصناف:</strong> {r.materialsSummary}
+                        </span>
+                        {r.locationsSummary !== '—' && (
+                          <span>
+                            <strong>المواقع:</strong> {r.locationsSummary}
+                          </span>
+                        )}
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -1547,14 +1911,18 @@ export function Crushers() {
                       <tr>
                         <th className="py-2.5 px-3 text-right font-bold whitespace-nowrap">السيارة</th>
                         <th className="py-2.5 px-3 text-right font-bold whitespace-nowrap">صاحب العجل</th>
-                        <th className="py-2.5 px-3 text-center font-bold whitespace-nowrap">نقلات الكسّارة</th>
-                        <th className="py-2.5 px-3 text-center font-bold whitespace-nowrap">أمتار الكسّارة</th>
-                        <th className="py-2.5 px-3 text-center font-bold whitespace-nowrap">نقلات أصحاب العجل</th>
-                        <th className="py-2.5 px-3 text-center font-bold whitespace-nowrap">أمتار أصحاب العجل</th>
+                        {!recPartyId && (
+                          <th className="py-2.5 px-3 text-right font-bold whitespace-nowrap">الكسّارة / المحجر</th>
+                        )}
+                        <th className="py-2.5 px-3 text-center font-bold whitespace-nowrap">نقلات المسحوبات</th>
+                        <th className="py-2.5 px-3 text-center font-bold whitespace-nowrap">أمتار (م3)</th>
+                        <th className="py-2.5 px-3 text-center font-bold whitespace-nowrap">النقلات المسلّمة</th>
+                        <th className="py-2.5 px-3 text-center font-bold whitespace-nowrap">أمتار (م3)</th>
                         <th className="py-2.5 px-3 text-center font-bold whitespace-nowrap">فرق النقلات</th>
                         <th className="py-2.5 px-3 text-center font-bold whitespace-nowrap">فرق الأمتار</th>
                         <th className="py-2.5 px-3 text-center font-bold whitespace-nowrap">الحالة</th>
                         <th className="py-2.5 px-3 text-right font-bold">الأصناف</th>
+                        <th className="py-2.5 px-3 text-right font-bold">المواقع</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200">
@@ -1575,6 +1943,11 @@ export function Crushers() {
                             {r.displayPlate}
                           </td>
                           <td className="py-2 px-3 whitespace-nowrap">{r.ownerNames.join(' / ') || '—'}</td>
+                          {!recPartyId && (
+                            <td className="py-2 px-3 whitespace-nowrap text-emerald-900 font-semibold">
+                              {r.crusherNames.join(' / ') || '—'}
+                            </td>
+                          )}
                           <td className="py-2 px-3 text-center tabular-nums font-bold text-emerald-800">
                             {r.crusherTrips}
                           </td>
@@ -1618,6 +1991,7 @@ export function Crushers() {
                             </span>
                           </td>
                           <td className="py-2 px-3 text-slate-600">{r.materialsSummary}</td>
+                          <td className="py-2 px-3 text-slate-600">{r.locationsSummary}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -1672,17 +2046,45 @@ export function Crushers() {
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
               {data.crusherStatements.map((stmt) => {
                 const p = partyMap.get(stmt.partyId)
-                const s = calcCrusherStatementSummary(stmt)
+                const kind = stmt.sourceKind ?? inferCrusherSourceKind(p?.name, stmt.rows)
+                const cardHeading = formatWithdrawalsHeading(kind, p?.name)
+                const s = calcCrusherStatementSummary({
+                  rows: stmt.rows,
+                  materialPrices: stmt.materialPrices,
+                  previousBalance: stmt.previousBalance,
+                  paymentAmount: stmt.paymentAmount,
+                  sourceKind: kind,
+                  singleMaterialName: kind === 'quarry' ? stmt.rows[0]?.materialName : undefined,
+                })
                 return (
                   <div
                     key={stmt.id}
                     className="bg-white rounded-2xl border border-emerald-200 shadow-sm overflow-hidden flex flex-col justify-between hover:border-emerald-500 transition-colors"
                   >
                     <div>
-                      <div className="bg-emerald-100/80 border-b border-emerald-200 px-4 py-2.5 flex items-center justify-between gap-2">
-                        <span className="font-extrabold text-emerald-950 text-sm truncate">
-                          {p?.name ?? '—'}
-                        </span>
+                      <div
+                        className={`border-b px-4 py-2.5 flex items-center justify-between gap-2 ${
+                          kind === 'quarry'
+                            ? 'bg-amber-50 border-amber-200'
+                            : 'bg-emerald-100/80 border-emerald-200'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <span className="font-extrabold text-emerald-950 text-sm block truncate">
+                            {cardHeading}
+                          </span>
+                          <span
+                            className={`inline-block mt-0.5 text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                              kind === 'quarry'
+                                ? 'bg-amber-200/80 text-amber-950'
+                                : 'bg-emerald-200/80 text-emerald-950'
+                            }`}
+                          >
+                            {kind === 'quarry'
+                              ? `محجر • ${stmt.rows[0]?.materialName || 'خامة واحدة'}`
+                              : 'كسّارة'}
+                          </span>
+                        </div>
                         <span
                           className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full shrink-0 ${
                             stmt.status === 'settled'

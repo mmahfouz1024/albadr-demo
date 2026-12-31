@@ -3,6 +3,7 @@ import { AuthProvider, useAuth } from './data/auth'
 import { StoreProvider, useStore } from './data/store'
 import { Layout } from './components/Layout'
 import { AppShellSkeleton, BrandSplash } from './components/AppLoader'
+import { UpdateBanner } from './components/UpdateBanner'
 import { Login } from './pages/Login'
 import { Home } from './pages/Home'
 import { TruckStatements } from './pages/TruckStatements'
@@ -65,6 +66,7 @@ export default function App() {
   return (
     <AuthProvider>
       <AuthGate />
+      <UpdateBanner />
     </AuthProvider>
   )
 }

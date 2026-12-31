@@ -82,9 +82,12 @@ export interface CrusherStatementRow {
   materialName: string
 }
 
+export type CrusherSourceKind = 'crusher' | 'quarry'
+
 export interface CrusherStatement {
   id: string
   partyId: string
+  sourceKind: CrusherSourceKind
   periodFrom: string
   periodTo: string
   previousBalance: number

@@ -1,10 +1,16 @@
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import {
+  CheckCircle2,
+  Download,
   Eye,
   EyeOff,
+  Globe,
+  Loader2,
   Lock,
+  Monitor,
   Pencil,
   Plus,
+  RefreshCw,
   ShieldCheck,
   Trash2,
   UserCheck,
@@ -13,6 +19,13 @@ import {
 } from 'lucide-react'
 import { useAuth } from '../data/auth'
 import { useStore } from '../data/store'
+import {
+  checkForDesktopUpdate,
+  getAppVersion,
+  installDesktopUpdate,
+  isDesktopApp,
+  type DesktopUpdateHandle,
+} from '../lib/updater'
 import type { Material, Truck, UserProfile, UserRole } from '../types'
 import { makeId } from '../lib/format'
 import { Modal } from '../components/Modal'
@@ -91,6 +104,78 @@ export function Settings() {
   const [togglingUserId, setTogglingUserId] = useState<string | null>(null)
   const [deleteUserTarget, setDeleteUserTarget] = useState<UserProfile | null>(null)
   const [userActionError, setUserActionError] = useState<string | null>(null)
+
+  const desktopMode = isDesktopApp()
+  const [appVersion, setAppVersion] = useState<string>(__APP_VERSION__)
+  const [updateChecking, setUpdateChecking] = useState(false)
+  const [availableUpdate, setAvailableUpdate] = useState<DesktopUpdateHandle | null>(null)
+  const [updateInstalling, setUpdateInstalling] = useState(false)
+  const [updateProgress, setUpdateProgress] = useState<number | null>(null)
+  const [updateStatus, setUpdateStatus] = useState<{
+    tone: 'idle' | 'ok' | 'info' | 'error'
+    text: string
+  }>({ tone: 'idle', text: '' })
+
+  useEffect(() => {
+    let active = true
+    void getAppVersion().then((v) => {
+      if (active) setAppVersion(v)
+    })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const handleManualUpdateCheck = async () => {
+    setUpdateChecking(true)
+    setUpdateStatus({ tone: 'idle', text: '' })
+    setAvailableUpdate(null)
+    try {
+      const found = await checkForDesktopUpdate()
+      if (found) {
+        setAvailableUpdate(found)
+        setUpdateStatus({
+          tone: 'info',
+          text: `يتوفر تحديث جديد للبرنامج: الإصدار v${found.version}`,
+        })
+      } else {
+        setUpdateStatus({
+          tone: 'ok',
+          text: `أنت تستخدم أحدث إصدار حاليًا (v${appVersion}).`,
+        })
+      }
+    } catch (err) {
+      setUpdateStatus({
+        tone: 'error',
+        text:
+          err instanceof Error
+            ? `تعذر التحقق من التحديثات: ${err.message}`
+            : 'تعذر التحقق من التحديثات. تأكد من الاتصال بالإنترنت.',
+      })
+    } finally {
+      setUpdateChecking(false)
+    }
+  }
+
+  const handleManualUpdateInstall = async () => {
+    if (!availableUpdate) return
+    setUpdateInstalling(true)
+    setUpdateProgress(0)
+    setUpdateStatus({ tone: 'info', text: 'جاري تحميل وتثبيت التحديث...' })
+    try {
+      await installDesktopUpdate(availableUpdate, (pct) => setUpdateProgress(pct))
+    } catch (err) {
+      setUpdateInstalling(false)
+      setUpdateProgress(null)
+      setUpdateStatus({
+        tone: 'error',
+        text:
+          err instanceof Error
+            ? `تعذر تثبيت التحديث: ${err.message}`
+            : 'تعذر تثبيت التحديث الآن.',
+      })
+    }
+  }
 
   const owners = useMemo(
     () => data.parties.filter((p) => p.type === 'truck_owner' || p.type === 'supplier'),
@@ -225,6 +310,100 @@ export function Settings() {
         <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
           بيانات الشركة والسيارات (بابور / مقطورة) وأنواع الخامات والمستخدمين المصرح لهم
         </p>
+      </div>
+
+      {/* App Version & Desktop Updates */}
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-blue-50 text-brand-900 border border-blue-200/70 flex items-center justify-center shrink-0">
+              {desktopMode ? <Monitor className="w-5 h-5" /> : <Globe className="w-5 h-5" />}
+            </div>
+            <div>
+              <h3 className="text-base font-bold text-slate-900">
+                إصدار البرنامج وتحديثات سطح المكتب
+              </h3>
+              <div className="flex flex-wrap items-center gap-2 mt-1">
+                <span
+                  className="text-xs font-extrabold bg-brand-900 text-white px-2.5 py-0.5 rounded-full tabular-nums"
+                  dir="ltr"
+                >
+                  v{appVersion}
+                </span>
+                <span className="text-xs font-semibold text-slate-600">
+                  {desktopMode ? 'برنامج ويندوز (Tauri Desktop)' : 'نسخة المتصفح (الويب)'}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {desktopMode && (
+            <div className="flex flex-wrap items-center gap-2">
+              {availableUpdate ? (
+                <button
+                  type="button"
+                  disabled={updateInstalling}
+                  onClick={() => void handleManualUpdateInstall()}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-extrabold disabled:opacity-60 shadow-sm"
+                >
+                  {updateInstalling ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Download className="w-4 h-4" />
+                  )}
+                  <span>
+                    {updateInstalling
+                      ? `جاري التحديث${updateProgress !== null ? ` (${updateProgress}%)` : '...'}`
+                      : `تحميل وتثبيت v${availableUpdate.version}`}
+                  </span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={updateChecking}
+                  onClick={() => void handleManualUpdateCheck()}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-brand-900 hover:bg-brand-800 text-white text-xs sm:text-sm font-bold disabled:opacity-60 shadow-sm"
+                >
+                  <RefreshCw className={`w-4 h-4 ${updateChecking ? 'animate-spin' : ''}`} />
+                  <span>{updateChecking ? 'جاري الفحص...' : 'التحقق من التحديثات الآن'}</span>
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        {desktopMode && updateInstalling && (
+          <div className="w-full h-2.5 rounded-full bg-slate-100 overflow-hidden border border-slate-200">
+            <div
+              className={`h-full bg-gradient-to-l from-emerald-700 to-emerald-400 transition-all duration-200 ${
+                updateProgress === null ? 'w-1/2 animate-pulse' : ''
+              }`}
+              style={updateProgress !== null ? { width: `${updateProgress}%` } : undefined}
+            />
+          </div>
+        )}
+
+        {updateStatus.text && (
+          <div
+            className={`flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs sm:text-sm font-semibold ${
+              updateStatus.tone === 'ok'
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                : updateStatus.tone === 'error'
+                  ? 'bg-rose-50 border-rose-200 text-rose-800'
+                  : 'bg-blue-50 border-blue-200 text-brand-900'
+            }`}
+          >
+            {updateStatus.tone === 'ok' && <CheckCircle2 className="w-4 h-4 shrink-0" />}
+            <span>{updateStatus.text}</span>
+          </div>
+        )}
+
+        {!desktopMode && (
+          <p className="text-xs text-slate-500">
+            تعمل نسخة المتصفح تلقائيًا بأحدث إصدار منشور. عند تشغيل برنامج الويندوز (.exe) يمكنك
+            التحقق من التحديثات وتثبيتها مباشرة من هنا أو عبر الإشعار التلقائي.
+          </p>
+        )}
       </div>
 
       {/* Company Info (read-only) */}
