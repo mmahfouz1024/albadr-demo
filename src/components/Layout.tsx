@@ -49,17 +49,17 @@ export function Layout({ children }: { children: React.ReactNode }) {
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
       {/* Clean Sticky Navy Gradient Top Bar */}
       <header className="no-print sticky top-0 z-30 bg-gradient-to-l from-brand-950 via-brand-900 to-brand-800 text-white shadow-md border-b border-white/10 overflow-hidden">
-        <div className="max-w-7xl mx-auto px-3 sm:px-5 py-2 flex items-center justify-between gap-2 sm:gap-3">
+        <div className="max-w-[1440px] mx-auto px-3 sm:px-6 py-3 sm:py-3.5 flex items-center justify-between gap-3 sm:gap-4">
           {/* Right side: Brand Logo */}
-          <Link to="/home" className="flex items-center gap-2.5 min-w-0 group">
-            <div className="w-10 h-9 sm:w-11 sm:h-10 rounded-xl bg-white/10 group-hover:bg-white/20 ring-1 ring-white/25 shadow-inner flex items-center justify-center shrink-0 transition-colors">
-              <AlBadrLogo variant="light" className="w-7 h-5 sm:w-8 sm:h-6" />
+          <Link to="/home" className="flex items-center gap-3 min-w-0 group">
+            <div className="w-11 h-10 sm:w-12 sm:h-11 rounded-xl bg-white/10 group-hover:bg-white/20 ring-1 ring-white/25 shadow-inner flex items-center justify-center shrink-0 transition-colors">
+              <AlBadrLogo variant="light" className="w-8 h-6 sm:w-9 sm:h-7" />
             </div>
             <div className="min-w-0">
-              <h1 className="font-extrabold text-sm sm:text-base leading-tight truncate">
+              <h1 className="font-extrabold text-base sm:text-lg leading-tight truncate">
                 {data.company.name}
               </h1>
-              <p className="text-[11px] text-blue-200 truncate">
+              <p className="text-xs text-blue-200 truncate mt-0.5">
                 {profile?.fullName ?? data.company.owner}
               </p>
             </div>
@@ -69,7 +69,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {!isHome && (
               <nav
-                className="hidden lg:flex items-center gap-1 ml-1"
+                className="hidden lg:flex items-center gap-1.5 ml-2"
                 aria-label="تنقل سريع بالأيقونات"
               >
                 {QUICK_ITEMS.filter((item) => !item.adminOnly || profile?.role === 'admin').map(
@@ -80,15 +80,15 @@ export function Layout({ children }: { children: React.ReactNode }) {
                     title={label}
                     aria-label={label}
                     className={({ isActive }) =>
-                      `flex flex-col items-center justify-center gap-1 px-2.5 py-1.5 rounded-xl transition-colors ${
+                      `flex flex-col items-center justify-center gap-1.5 px-3 py-2 rounded-xl transition-colors ${
                         isActive
                           ? 'bg-white/20 text-white shadow-inner'
                           : 'text-blue-200 hover:bg-white/10 hover:text-white'
                       }`
                     }
                   >
-                    <Icon className="w-4 h-4 shrink-0" />
-                    <span className="text-[10px] font-bold leading-tight whitespace-nowrap">
+                    <Icon className="w-5 h-5 shrink-0" />
+                    <span className="text-xs font-bold leading-tight whitespace-nowrap">
                       {label}
                     </span>
                   </NavLink>
@@ -102,9 +102,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
               disabled={syncing}
               title="تحديث البيانات من قاعدة البيانات"
               aria-label="تحديث البيانات"
-              className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-blue-100 hover:text-white transition-colors disabled:opacity-50"
+              className="p-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-blue-100 hover:text-white transition-colors disabled:opacity-50"
             >
-              <RefreshCw className={`w-4 h-4 ${syncing ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`w-5 h-5 ${syncing ? 'animate-spin' : ''}`} />
             </button>
 
             {isHome && (
@@ -114,18 +114,18 @@ export function Layout({ children }: { children: React.ReactNode }) {
                     to="/database"
                     title="إدارة قاعدة البيانات"
                     aria-label="إدارة قاعدة البيانات"
-                    className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-blue-100 hover:text-white transition-colors"
+                    className="p-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-blue-100 hover:text-white transition-colors"
                   >
-                    <Database className="w-4 h-4" />
+                    <Database className="w-5 h-5" />
                   </Link>
                 )}
                 <Link
                   to="/settings"
                   title="الإعدادات"
                   aria-label="الإعدادات"
-                  className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-blue-100 hover:text-white transition-colors"
+                  className="p-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-blue-100 hover:text-white transition-colors"
                 >
-                  <Settings className="w-4 h-4" />
+                  <Settings className="w-5 h-5" />
                 </Link>
               </>
             )}
@@ -133,9 +133,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
             {!isHome && (
               <Link
                 to="/home"
-                className="inline-flex items-center gap-1.5 bg-white text-brand-900 hover:bg-blue-50 font-bold px-3 py-1.5 rounded-xl text-xs sm:text-sm shadow-sm transition-colors"
+                className="inline-flex items-center gap-1.5 bg-white text-brand-900 hover:bg-blue-50 font-bold px-4 py-2 rounded-xl text-xs sm:text-sm shadow-sm transition-colors"
               >
-                <LayoutGrid className="w-4 h-4 shrink-0" />
+                <LayoutGrid className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
                 <span>الرئيسية</span>
               </Link>
             )}
@@ -145,9 +145,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
               onClick={() => signOut()}
               title="تسجيل الخروج"
               aria-label="تسجيل الخروج"
-              className="inline-flex items-center gap-1 p-2 sm:px-3 sm:py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/35 border border-rose-300/25 text-rose-100 hover:text-white text-xs font-bold transition-colors"
+              className="inline-flex items-center gap-1.5 p-2.5 sm:px-3.5 sm:py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/35 border border-rose-300/25 text-rose-100 hover:text-white text-xs sm:text-sm font-bold transition-colors"
             >
-              <LogOut className="w-4 h-4 shrink-0" />
+              <LogOut className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
               <span className="hidden sm:inline">خروج</span>
             </button>
           </div>
