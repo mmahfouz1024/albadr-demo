@@ -32,7 +32,7 @@ import {
   getUniqueLocations,
   round2,
 } from '../lib/calc'
-import { exportCsv } from '../lib/exportCsv'
+import { exportCsv, openExternalUrl } from '../lib/exportCsv'
 import { formatDate, formatMoney, formatNumber, makeId } from '../lib/format'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { AlBadrLogo } from '../components/AlBadrLogo'
@@ -667,7 +667,7 @@ export function TruckStatements() {
     }
     lines.push(`------------------`)
     lines.push(`ت: ${data.company.phones}`)
-    window.open(`https://wa.me/?text=${encodeURIComponent(lines.join('\n'))}`, '_blank', 'noopener,noreferrer')
+    void openExternalUrl(`https://wa.me/?text=${encodeURIComponent(lines.join('\n'))}`)
   }
 
   const modeSwitcher = (

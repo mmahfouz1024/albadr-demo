@@ -28,7 +28,7 @@ import {
   formatBytes,
   restoreDbBackup,
 } from '../lib/dbAdmin'
-import { exportCsv } from '../lib/exportCsv'
+import { exportCsv, saveTextFile } from '../lib/exportCsv'
 import { formatDate, formatMoney } from '../lib/format'
 import { calcTruckStatementSummary } from '../lib/calc'
 import type { DbBackupPayload, DbCleanupScope, DbStats } from '../types'
@@ -210,21 +210,19 @@ export function Database() {
     try {
       const backup = await exportDbBackup()
       const filename = `albadr-backup-${buildTimestamp()}.json`
-      const blob = new Blob([JSON.stringify(backup, null, 2)], {
-        type: 'application/json;charset=utf-8',
+      const savedPath = await saveTextFile({
+        filename,
+        content: JSON.stringify(backup, null, 2),
+        mimeType: 'application/json;charset=utf-8',
+        filterName: 'JSON Backup',
+        extensions: ['json'],
+        openAfterSave: false,
       })
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = filename
-      document.body.appendChild(a)
-      a.click()
-      document.body.removeChild(a)
-      setTimeout(() => URL.revokeObjectURL(url), 1000)
+      if (!savedPath) return
       const totalExported = OPERATIONAL_TABLES.reduce((sum, t) => sum + (backup.counts[t] ?? 0), 0)
       setNotice({
         type: 'success',
-        text: `تم تحميل النسخة الاحتياطية الكاملة بنجاح (${filename}) — إجمالي ${totalExported} سجل تشغيلي.`,
+        text: `تم تحميل النسخة الاحتياطية الكاملة بنجاح (${savedPath}) — إجمالي ${totalExported} سجل تشغيلي.`,
       })
     } catch (err) {
       setNotice({

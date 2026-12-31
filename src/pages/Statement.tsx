@@ -24,7 +24,7 @@ import {
   getUniqueLocations,
   round2,
 } from '../lib/calc'
-import { exportCsv } from '../lib/exportCsv'
+import { exportCsv, openExternalUrl } from '../lib/exportCsv'
 import {
   formatDate,
   formatMoney,
@@ -519,11 +519,7 @@ export function Statement() {
       `------------------`,
       `ت: ${data.company.phones}`,
     ].filter(Boolean)
-    window.open(
-      `https://wa.me/?text=${encodeURIComponent(lines.join('\n'))}`,
-      '_blank',
-      'noopener,noreferrer',
-    )
+    void openExternalUrl(`https://wa.me/?text=${encodeURIComponent(lines.join('\n'))}`)
   }
 
   const quickPartyForm = showQuickParty && canWrite && (

@@ -29,7 +29,7 @@ import {
   STANDARD_CRUSHER_MATERIALS,
   STANDARD_QUARRY_MATERIALS,
 } from '../lib/calc'
-import { exportCsv } from '../lib/exportCsv'
+import { exportCsv, openExternalUrl } from '../lib/exportCsv'
 import { formatDate, formatMoney, formatNumber, makeId } from '../lib/format'
 import type {
   CrusherSourceKind,
@@ -654,11 +654,7 @@ export function Crushers() {
       summary.paymentAmount > 0 ? `المدفوع: ${formatMoney(summary.paymentAmount)} ج.م` : '',
       `*المتبقي: ${formatMoney(summary.remaining)} ج.م*`,
     ].filter(Boolean)
-    window.open(
-      `https://wa.me/?text=${encodeURIComponent(lines.join('\n'))}`,
-      '_blank',
-      'noopener,noreferrer',
-    )
+    void openExternalUrl(`https://wa.me/?text=${encodeURIComponent(lines.join('\n'))}`)
   }
 
   // Reconciliation data

@@ -1,3 +1,6 @@
+import { invoke } from '@tauri-apps/api/core'
+import { isDesktopApp } from './updater'
+
 function escapeCell(value: string | number | null | undefined): string {
   const str = value === null || value === undefined ? '' : String(value)
   if (/[",\n\r]/.test(str)) {
@@ -6,19 +9,79 @@ function escapeCell(value: string | number | null | undefined): string {
   return str
 }
 
-export function exportCsv(filename: string, headers: string[], rows: Array<Array<string | number | null | undefined>>): void {
+function sanitizeFilename(name: string): string {
+  const cleaned = name.replace(/[<>:"/\\|?*\x00-\x1F]/g, '-').trim()
+  return cleaned || 'export'
+}
+
+export interface SaveTextFileOptions {
+  filename: string
+  content: string
+  mimeType: string
+  filterName: string
+  extensions: string[]
+  openAfterSave?: boolean
+}
+
+export async function saveTextFile(options: SaveTextFileOptions): Promise<string | null> {
+  const safeName = sanitizeFilename(options.filename)
+
+  if (isDesktopApp()) {
+    return await invoke<string | null>('save_text_file', {
+      defaultName: safeName,
+      content: options.content,
+      filterName: options.filterName,
+      extensions: options.extensions,
+      openAfterSave: Boolean(options.openAfterSave),
+    })
+  }
+
+  const blob = new Blob([options.content], { type: options.mimeType })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = safeName
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+  return safeName
+}
+
+export async function openExternalUrl(url: string): Promise<void> {
+  if (isDesktopApp()) {
+    try {
+      await invoke('open_external_url', { url })
+      return
+    } catch {
+      // Fallback to browser open below
+    }
+  }
+  window.open(url, '_blank', 'noopener,noreferrer')
+}
+
+export async function exportCsv(
+  filename: string,
+  headers: string[],
+  rows: Array<Array<string | number | null | undefined>>,
+): Promise<string | null> {
   const lines = [headers.map(escapeCell).join(',')]
   for (const row of rows) {
     lines.push(row.map(escapeCell).join(','))
   }
   const content = '\uFEFF' + lines.join('\r\n')
-  const blob = new Blob([content], { type: 'text/csv;charset=utf-8;' })
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = filename.endsWith('.csv') ? filename : `${filename}.csv`
-  document.body.appendChild(link)
-  link.click()
-  document.body.removeChild(link)
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
+  const finalName = filename.endsWith('.csv') ? filename : `${filename}.csv`
+  try {
+    return await saveTextFile({
+      filename: finalName,
+      content,
+      mimeType: 'text/csv;charset=utf-8;',
+      filterName: 'Excel CSV',
+      extensions: ['csv'],
+      openAfterSave: true,
+    })
+  } catch (err) {
+    console.error('Failed to export CSV:', err)
+    return null
+  }
 }
