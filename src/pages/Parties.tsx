@@ -1,20 +1,23 @@
-import React, { useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { FileSpreadsheet, Pencil, Phone, Plus, Trash2, Truck } from 'lucide-react'
+import { FileSpreadsheet, Pencil, Phone, Plus, Search, Trash2, Truck, X } from 'lucide-react'
+import { useAuth } from '../data/auth'
 import { useStore } from '../data/store'
 import type { Party, PartyType } from '../types'
 import { calcPartyBalance } from '../lib/calc'
-import { formatMoney, makeId } from '../lib/format'
-import { Modal } from '../components/Modal'
+import { formatMoney, formatNumber } from '../lib/format'
+import { OwnerEditModal } from '../components/OwnerEditModal'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 
-interface PartyFormState {
-  id?: string
-  name: string
-  type: PartyType
-  phone: string
-  notes: string
-  openingBalance: string
+function normalizeSearchText(v: string): string {
+  return v
+    .trim()
+    .toLowerCase()
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/\s+/g, ' ')
 }
 
 const TAB_LABELS: Record<PartyType, { tab: string; single: string; sumLabel: string }> = {
@@ -41,70 +44,60 @@ const TAB_LABELS: Record<PartyType, { tab: string; single: string; sumLabel: str
 }
 
 export function Parties() {
-  const { data, upsertParty, deleteParty } = useStore()
+  const { profile } = useAuth()
+  const { data, deleteParty } = useStore()
+  const canWrite = profile?.role !== 'viewer'
   const navigate = useNavigate()
   const [tab, setTab] = useState<PartyType>('truck_owner')
+  const [searchQuery, setSearchQuery] = useState('')
   const [modalOpen, setModalOpen] = useState(false)
-  const [form, setForm] = useState<PartyFormState | null>(null)
-  const [saving, setSaving] = useState(false)
+  const [editingParty, setEditingParty] = useState<Party | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<Party | null>(null)
 
-  const list = useMemo(
-    () =>
-      data.parties
-        .filter((p) => p.type === tab)
-        .map((p) => ({
-          party: p,
-          balance: calcPartyBalance(p, data.trips, data.payments, data.truckStatements),
-        })),
-    [data.parties, data.trips, data.payments, data.truckStatements, tab],
-  )
+  const trucksByOwner = useMemo(() => {
+    const map = new Map<string, typeof data.trucks>()
+    for (const tr of data.trucks) {
+      if (!tr.supplierId) continue
+      const existing = map.get(tr.supplierId)
+      if (existing) existing.push(tr)
+      else map.set(tr.supplierId, [tr])
+    }
+    return map
+  }, [data.trucks])
+
+  const list = useMemo(() => {
+    const q = normalizeSearchText(searchQuery)
+    const tokens = q ? q.split(' ').filter(Boolean) : []
+    return data.parties
+      .filter((p) => p.type === tab)
+      .filter((p) => {
+        if (tokens.length === 0) return true
+        const ownerTrucks = trucksByOwner.get(p.id) ?? []
+        const trucksText = ownerTrucks
+          .map((t) => `${t.plate} ${t.trailerPlate ?? ''} ${t.driverName ?? ''}`)
+          .join(' ')
+        const haystack = normalizeSearchText(
+          `${p.name} ${p.phone ?? ''} ${p.notes ?? ''} ${trucksText}`,
+        )
+        return tokens.every((tok) => haystack.includes(tok))
+      })
+      .map((p) => ({
+        party: p,
+        trucks: trucksByOwner.get(p.id) ?? [],
+        balance: calcPartyBalance(p, data.trips, data.payments, data.truckStatements),
+      }))
+  }, [data.parties, data.trips, data.payments, data.truckStatements, trucksByOwner, tab, searchQuery])
 
   const totalTabBalance = useMemo(() => list.reduce((s, r) => s + r.balance, 0), [list])
 
   const openNew = () => {
-    setForm({
-      name: '',
-      type: tab,
-      phone: '',
-      notes: '',
-      openingBalance: '0',
-    })
+    setEditingParty(null)
     setModalOpen(true)
   }
 
   const openEdit = (party: Party) => {
-    setForm({
-      id: party.id,
-      name: party.name,
-      type: party.type,
-      phone: party.phone ?? '',
-      notes: party.notes ?? '',
-      openingBalance: String(party.openingBalance),
-    })
+    setEditingParty(party)
     setModalOpen(true)
-  }
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!form) return
-    setSaving(true)
-    try {
-      await upsertParty({
-        id: form.id ?? makeId(),
-        name: form.name.trim(),
-        type: form.type,
-        phone: form.phone.trim() || undefined,
-        notes: form.notes.trim() || undefined,
-        openingBalance: Number(form.openingBalance) || 0,
-      })
-      setModalOpen(false)
-      setForm(null)
-    } catch {
-      // store surfaces error banner
-    } finally {
-      setSaving(false)
-    }
   }
 
   const countByType = (t: PartyType) => data.parties.filter((p) => p.type === t).length
@@ -120,51 +113,79 @@ export function Parties() {
             إدارة حسابات أصحاب الجرارات والشركات والمحاجر وأرصدتهم الحالية
           </p>
         </div>
-        <button
-          type="button"
-          onClick={openNew}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-brand-900 text-white text-sm font-bold hover:bg-brand-800 shadow-sm"
-        >
-          <Plus className="w-4 h-4" />
-          إضافة {TAB_LABELS[tab].single}
-        </button>
+        {canWrite && (
+          <button
+            type="button"
+            onClick={openNew}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-brand-900 text-white text-sm font-bold hover:bg-brand-800 shadow-sm"
+          >
+            <Plus className="w-4 h-4" />
+            إضافة {TAB_LABELS[tab].single}
+          </button>
+        )}
       </div>
 
-      {/* 4 Tabs + Summary */}
-      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 bg-white rounded-2xl border border-slate-200 shadow-sm p-3">
-        <div className="flex flex-wrap bg-slate-100 p-1 rounded-xl gap-1">
-          {(['truck_owner', 'customer', 'warehouse', 'supplier'] as PartyType[]).map((t) => (
-            <button
-              key={t}
-              type="button"
-              onClick={() => setTab(t)}
-              className={`px-3.5 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-bold transition-colors ${
-                tab === t
-                  ? 'bg-white text-brand-900 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              {TAB_LABELS[t].tab} ({countByType(t)})
-            </button>
-          ))}
+      {/* 4 Tabs + Search + Summary */}
+      <div className="flex flex-col gap-3 bg-white rounded-2xl border border-slate-200 shadow-sm p-3">
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+          <div className="flex flex-wrap bg-slate-100 p-1 rounded-xl gap-1">
+            {(['truck_owner', 'customer', 'warehouse', 'supplier'] as PartyType[]).map((t) => (
+              <button
+                key={t}
+                type="button"
+                onClick={() => setTab(t)}
+                className={`px-3.5 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-bold transition-colors ${
+                  tab === t
+                    ? 'bg-white text-brand-900 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {TAB_LABELS[t].tab} ({countByType(t)})
+              </button>
+            ))}
+          </div>
+
+          <div className="px-2 text-xs sm:text-sm shrink-0">
+            <span className="text-slate-500">{TAB_LABELS[tab].sumLabel}</span>
+            <span className="font-extrabold text-brand-900 tabular-nums">
+              {formatMoney(totalTabBalance)} ج.م
+            </span>
+          </div>
         </div>
 
-        <div className="px-2 text-xs sm:text-sm">
-          <span className="text-slate-500">{TAB_LABELS[tab].sumLabel}</span>
-          <span className="font-extrabold text-brand-900 tabular-nums">
-            {formatMoney(totalTabBalance)} ج.م
-          </span>
+        <div className="relative max-w-md">
+          <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="ابحث بالاسم، التليفون، رقم العربية، الملاحظات..."
+            aria-label="بحث في الجهات"
+            className="w-full border border-slate-300 rounded-xl pr-9 pl-8 py-1.5 text-sm bg-white focus:ring-2 focus:ring-brand-500 focus:outline-none"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              aria-label="مسح البحث"
+              className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 absolute left-1.5 top-1/2 -translate-y-1/2"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
       </div>
 
       {/* Cards Grid */}
       {list.length === 0 ? (
         <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-slate-400 text-sm">
-          لا توجد جهات مسجلة في هذا التصنيف حالياً.
+          {searchQuery.trim()
+            ? 'لا توجد نتائج مطابقة للبحث في هذا التصنيف.'
+            : 'لا توجد جهات مسجلة في هذا التصنيف حالياً.'}
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {list.map(({ party, balance }) => (
+          {list.map(({ party, trucks, balance }) => (
             <div
               key={party.id}
               className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 flex flex-col justify-between gap-4"
@@ -177,24 +198,26 @@ export function Parties() {
                     </h3>
                     {party.notes && <p className="text-xs text-slate-500 mt-1">{party.notes}</p>}
                   </div>
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => openEdit(party)}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-brand-800 hover:bg-blue-50"
-                      title="تعديل"
-                    >
-                      <Pencil className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setDeleteTarget(party)}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-700 hover:bg-rose-50"
-                      title="حذف"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
+                  {canWrite && (
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => openEdit(party)}
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-brand-800 hover:bg-blue-50"
+                        title="تعديل"
+                      >
+                        <Pencil className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDeleteTarget(party)}
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-rose-700 hover:bg-rose-50"
+                        title="حذف"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 {party.phone && (
@@ -203,6 +226,26 @@ export function Parties() {
                     <span className="tabular-nums" dir="ltr">
                       {party.phone}
                     </span>
+                  </div>
+                )}
+
+                {trucks.length > 0 && (
+                  <div className="mt-2.5 flex flex-wrap gap-1.5">
+                    {trucks.map((tr) => (
+                      <span
+                        key={tr.id}
+                        className="inline-flex items-center gap-1 text-[11px] font-bold bg-blue-50 text-brand-900 border border-blue-200/80 px-2 py-0.5 rounded-lg tabular-nums"
+                      >
+                        <Truck className="w-3 h-3 text-blue-600 shrink-0" />
+                        <span dir="ltr">
+                          {tr.plate}
+                          {tr.trailerPlate ? ` / ${tr.trailerPlate}` : ''}
+                        </span>
+                        <span className="text-slate-500 font-semibold">
+                          ({formatNumber(tr.capacityM3)} م3)
+                        </span>
+                      </span>
+                    ))}
                   </div>
                 )}
 
@@ -260,98 +303,15 @@ export function Parties() {
       )}
 
       {/* Add/Edit Modal */}
-      <Modal
-        open={modalOpen && form !== null}
-        title={
-          form?.id
-            ? `تعديل بيانات ${TAB_LABELS[form.type].single}`
-            : `إضافة ${form ? TAB_LABELS[form.type].single : ''}`
-        }
+      <OwnerEditModal
+        open={modalOpen}
+        party={editingParty}
+        defaultType={tab}
         onClose={() => {
           setModalOpen(false)
-          setForm(null)
+          setEditingParty(null)
         }}
-        maxWidthClass="max-w-lg"
-      >
-        {form && (
-          <form onSubmit={handleSubmit} className="space-y-3.5">
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">التصنيف</label>
-              <select
-                value={form.type}
-                onChange={(e) => setForm({ ...form, type: e.target.value as PartyType })}
-                className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white focus:ring-2 focus:ring-brand-500 focus:outline-none"
-              >
-                <option value="truck_owner">صاحب عجل (جرار / مقطورة)</option>
-                <option value="customer">عميل / شركة</option>
-                <option value="warehouse">صاحب مخزن / مشونة</option>
-                <option value="supplier">مورد / محجر</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">الاسم *</label>
-              <input
-                type="text"
-                required
-                value={form.name}
-                onChange={(e) => setForm({ ...form, name: e.target.value })}
-                className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-brand-500 focus:outline-none"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">رقم الهاتف</label>
-              <input
-                type="text"
-                value={form.phone}
-                onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-brand-500 focus:outline-none"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                رصيد افتتاحي (ج.م)
-              </label>
-              <input
-                type="number"
-                step="0.01"
-                value={form.openingBalance}
-                onChange={(e) => setForm({ ...form, openingBalance: e.target.value })}
-                className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm tabular-nums focus:ring-2 focus:ring-brand-500 focus:outline-none"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                ملاحظات / المشروع
-              </label>
-              <input
-                type="text"
-                value={form.notes}
-                onChange={(e) => setForm({ ...form, notes: e.target.value })}
-                className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-brand-500 focus:outline-none"
-              />
-            </div>
-            <div className="flex items-center justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setModalOpen(false)
-                  setForm(null)
-                }}
-                className="px-4 py-2 rounded-xl text-sm font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200"
-              >
-                إلغاء
-              </button>
-              <button
-                type="submit"
-                disabled={saving}
-                className="px-5 py-2 rounded-xl text-sm font-bold text-white bg-brand-900 hover:bg-brand-800 disabled:opacity-60"
-              >
-                {saving ? 'جاري الحفظ...' : 'حفظ'}
-              </button>
-            </div>
-          </form>
-        )}
-      </Modal>
+      />
 
       <ConfirmDialog
         open={deleteTarget !== null}

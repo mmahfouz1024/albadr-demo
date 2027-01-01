@@ -24,6 +24,7 @@ import {
 import { useAuth } from '../data/auth'
 import { useStore } from '../data/store'
 import type {
+  Party,
   StatementStatus,
   TruckStatement,
   TruckStatementCustody,
@@ -42,6 +43,7 @@ import { handleGridKeyDown } from '../lib/gridNav'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { AlBadrLogo } from '../components/AlBadrLogo'
 import { MaterialComboInput } from '../components/MaterialComboInput'
+import { OwnerEditModal } from '../components/OwnerEditModal'
 
 interface EditorState {
   id?: string
@@ -154,6 +156,7 @@ export function TruckStatements() {
   const [feedbackTone, setFeedbackTone] = useState<'info' | 'success' | 'error'>('info')
   const [showCrusherInPrint, setShowCrusherInPrint] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<TruckStatement | null>(null)
+  const [editOwnerTarget, setEditOwnerTarget] = useState<Party | null>(null)
 
   // Quick-add truck owner inline panel
   const [showQuickOwner, setShowQuickOwner] = useState(false)
@@ -876,55 +879,71 @@ export function TruckStatements() {
               )}
             </div>
 
-            <div className="flex items-center gap-2 sm:w-64 lg:w-72">
-              <label className="text-xs font-bold text-slate-600 shrink-0">صاحب العجل:</label>
-              <select
-                value={partyFilter}
-                onChange={(e) => {
-                  setPartyFilter(e.target.value)
-                  if (e.target.value) setSearchParams({ partyId: e.target.value }, { replace: true })
-                  else setSearchParams({}, { replace: true })
-                }}
-                className="w-full border border-slate-300 rounded-xl px-3 py-1.5 text-sm bg-white focus:ring-2 focus:ring-brand-500 focus:outline-none"
-              >
-                <option value="">الكل ({data.truckStatements.length} كشف)</option>
-                {truckOwners.length > 0 && (
-                  <optgroup label="أصحاب العجل">
-                    {truckOwners.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
-                {customers.length > 0 && (
-                  <optgroup label="الشركات / العملاء">
-                    {customers.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
-                {warehouses.length > 0 && (
-                  <optgroup label="أصحاب المخازن (المشاون)">
-                    {warehouses.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
-                {suppliers.length > 0 && (
-                  <optgroup label="الموردين والمحاجر">
-                    {suppliers.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
-              </select>
+            <div className="flex items-center gap-2 sm:w-auto lg:w-auto">
+              <div className="flex items-center gap-2 sm:w-64 lg:w-72 flex-1">
+                <label className="text-xs font-bold text-slate-600 shrink-0">صاحب العجل:</label>
+                <select
+                  value={partyFilter}
+                  onChange={(e) => {
+                    setPartyFilter(e.target.value)
+                    if (e.target.value) setSearchParams({ partyId: e.target.value }, { replace: true })
+                    else setSearchParams({}, { replace: true })
+                  }}
+                  className="w-full border border-slate-300 rounded-xl px-3 py-1.5 text-sm bg-white focus:ring-2 focus:ring-brand-500 focus:outline-none"
+                >
+                  <option value="">الكل ({data.truckStatements.length} كشف)</option>
+                  {truckOwners.length > 0 && (
+                    <optgroup label="أصحاب العجل">
+                      {truckOwners.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {customers.length > 0 && (
+                    <optgroup label="الشركات / العملاء">
+                      {customers.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {warehouses.length > 0 && (
+                    <optgroup label="أصحاب المخازن (المشاون)">
+                      {warehouses.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {suppliers.length > 0 && (
+                    <optgroup label="الموردين والمحاجر">
+                      {suppliers.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                </select>
+              </div>
+              {canWrite && partyFilter && partyMap.get(partyFilter) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = partyMap.get(partyFilter)
+                    if (target) setEditOwnerTarget(target)
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-900 text-xs font-bold shrink-0"
+                  title="تعديل بيانات صاحب العجل"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">تعديل بياناته</span>
+                </button>
+              )}
             </div>
           </div>
           <div className="text-xs sm:text-sm px-2 flex items-center justify-between lg:justify-end gap-2 shrink-0">
@@ -1006,9 +1025,22 @@ export function TruckStatements() {
 
                     <div className="p-4 space-y-3">
                       <div>
-                        <h3 className="font-extrabold text-base text-slate-900 leading-snug">
-                          {p?.name ?? '—'}
-                        </h3>
+                        <div className="flex items-start justify-between gap-2">
+                          <h3 className="font-extrabold text-base text-slate-900 leading-snug">
+                            {p?.name ?? '—'}
+                          </h3>
+                          {canWrite && p && (
+                            <button
+                              type="button"
+                              onClick={() => setEditOwnerTarget(p)}
+                              className="p-1 rounded-lg text-slate-400 hover:text-amber-800 hover:bg-amber-50 shrink-0"
+                              title="تعديل بيانات صاحب العجل"
+                              aria-label="تعديل بيانات صاحب العجل"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
                         <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
                           من {formatDate(stmt.periodFrom)} إلى {formatDate(stmt.periodTo)}
                         </p>
@@ -1114,6 +1146,16 @@ export function TruckStatements() {
             if (deleteTarget) deleteTruckStatement(deleteTarget.id)
           }}
           onCancel={() => setDeleteTarget(null)}
+        />
+
+        <OwnerEditModal
+          open={editOwnerTarget !== null}
+          party={editOwnerTarget}
+          onClose={() => setEditOwnerTarget(null)}
+          onSaved={(saved) => {
+            setFeedbackTone('success')
+            setFeedback(`تم تحديث بيانات "${saved.name}" بنجاح.`)
+          }}
         />
       </div>
     )
@@ -1254,17 +1296,29 @@ export function TruckStatements() {
                   اسم صاحب العجل / الجهة *
                 </label>
                 {canWrite && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowQuickOwner((v) => !v)
-                      setQuickOwnerError(null)
-                    }}
-                    className="inline-flex items-center gap-1 text-[11px] font-extrabold text-brand-900 bg-blue-50 hover:bg-blue-100 border border-blue-200 px-2 py-0.5 rounded-lg transition-colors"
-                  >
-                    <UserPlus className="w-3 h-3" />
-                    + جديد
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    {selectedParty && (
+                      <button
+                        type="button"
+                        onClick={() => setEditOwnerTarget(selectedParty)}
+                        className="inline-flex items-center gap-1 text-[11px] font-extrabold text-amber-900 bg-amber-50 hover:bg-amber-100 border border-amber-200 px-2 py-0.5 rounded-lg transition-colors"
+                      >
+                        <Pencil className="w-3 h-3" />
+                        تعديل البيانات
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowQuickOwner((v) => !v)
+                        setQuickOwnerError(null)
+                      }}
+                      className="inline-flex items-center gap-1 text-[11px] font-extrabold text-brand-900 bg-blue-50 hover:bg-blue-100 border border-blue-200 px-2 py-0.5 rounded-lg transition-colors"
+                    >
+                      <UserPlus className="w-3 h-3" />
+                      + جديد
+                    </button>
+                  </div>
                 )}
               </div>
               <select
@@ -1481,6 +1535,17 @@ export function TruckStatements() {
                   <span className="font-extrabold underline decoration-blue-300 underline-offset-4">
                     {selectedParty?.name ?? '—'}
                   </span>
+                  {canWrite && selectedParty && (
+                    <button
+                      type="button"
+                      onClick={() => setEditOwnerTarget(selectedParty)}
+                      className="no-print inline-flex items-center justify-center mr-1.5 p-1 rounded-md text-blue-700 hover:text-amber-900 hover:bg-amber-50 align-middle transition-colors"
+                      title="تعديل بيانات صاحب العجل"
+                      aria-label="تعديل بيانات صاحب العجل"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
               </div>
               <AlBadrLogo variant="brand" className="w-16 h-12 shrink-0" />
@@ -2500,6 +2565,16 @@ export function TruckStatements() {
           </div>
         </div>
       </div>
+
+      <OwnerEditModal
+        open={editOwnerTarget !== null}
+        party={editOwnerTarget}
+        onClose={() => setEditOwnerTarget(null)}
+        onSaved={(saved) => {
+          setFeedbackTone('success')
+          setFeedback(`تم تحديث بيانات "${saved.name}" بنجاح.`)
+        }}
+      />
     </div>
   )
 }
