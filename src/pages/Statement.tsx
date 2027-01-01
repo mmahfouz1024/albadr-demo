@@ -34,6 +34,7 @@ import {
   makeId,
   monthRange,
 } from '../lib/format'
+import { handleGridKeyDown } from '../lib/gridNav'
 import type { PartyType, Payment, PaymentKind, PaymentMethod, Trip } from '../types'
 import { PrintHeader } from '../components/PrintHeader'
 import { ConfirmDialog } from '../components/ConfirmDialog'
@@ -685,15 +686,23 @@ export function Statement({ mode = 'companies' }: { mode?: 'companies' | 'wareho
         <Plus className="w-3.5 h-3.5" />
         إضافة دفعة / عُهدة / خصم مباشرة:
       </div>
-      <div className="grid grid-cols-2 sm:grid-cols-6 gap-2">
+      <div
+        data-grid-nav=""
+        onKeyDown={handleGridKeyDown}
+        className="grid grid-cols-2 sm:grid-cols-6 gap-2"
+      >
         <input
           type="date"
+          data-grid-row={0}
+          data-grid-col={0}
           required
           value={payDraft.date}
           onChange={(e) => setPayDraft({ ...payDraft, date: e.target.value })}
           className="col-span-2 sm:col-span-1 border border-slate-300 rounded-lg px-2 py-1.5 text-xs bg-white"
         />
         <select
+          data-grid-row={0}
+          data-grid-col={1}
           value={payDraft.kind}
           onChange={(e) => setPayDraft({ ...payDraft, kind: e.target.value as PaymentKind })}
           className="border border-slate-300 rounded-lg px-2 py-1.5 text-xs bg-white font-bold"
@@ -703,6 +712,8 @@ export function Statement({ mode = 'companies' }: { mode?: 'companies' | 'wareho
           <option value="discount">خصم / تسوية</option>
         </select>
         <select
+          data-grid-row={0}
+          data-grid-col={2}
           value={payDraft.method}
           onChange={(e) => setPayDraft({ ...payDraft, method: e.target.value as PaymentMethod })}
           className="border border-slate-300 rounded-lg px-2 py-1.5 text-xs bg-white"
@@ -713,6 +724,8 @@ export function Statement({ mode = 'companies' }: { mode?: 'companies' | 'wareho
         </select>
         <input
           type="number"
+          data-grid-row={0}
+          data-grid-col={3}
           step="0.01"
           min="0.01"
           required
@@ -723,6 +736,8 @@ export function Statement({ mode = 'companies' }: { mode?: 'companies' | 'wareho
         />
         <input
           type="text"
+          data-grid-row={0}
+          data-grid-col={4}
           value={payDraft.notes}
           onChange={(e) => setPayDraft({ ...payDraft, notes: e.target.value })}
           placeholder="ملاحظة (اختياري)"
@@ -1470,6 +1485,8 @@ export function Statement({ mode = 'companies' }: { mode?: 'companies' | 'wareho
                   {/* Inline Excel-speed Quick Entry / Edit Row */}
                   {canWrite && (
                     <tr
+                      data-grid-nav=""
+                      onKeyDown={handleGridKeyDown}
                       className={`no-print ${
                         tripDraft.id
                           ? 'bg-amber-50 border-t-2 border-amber-400'
@@ -1482,6 +1499,8 @@ export function Statement({ mode = 'companies' }: { mode?: 'companies' | 'wareho
                       <td className="p-1 border border-slate-200 min-w-[115px]">
                         <input
                           type="text"
+                          data-grid-row={0}
+                          data-grid-col={0}
                           list="st-materials"
                           value={tripDraft.materialName}
                           onChange={(e) =>
@@ -1494,6 +1513,8 @@ export function Statement({ mode = 'companies' }: { mode?: 'companies' | 'wareho
                       <td className="p-1 border border-slate-200 min-w-[115px]">
                         <input
                           type="date"
+                          data-grid-row={0}
+                          data-grid-col={1}
                           value={tripDraft.date}
                           onChange={(e) => setTripDraft({ ...tripDraft, date: e.target.value })}
                           className="w-full border border-slate-300 rounded px-1 py-1 text-[11px] bg-white"
@@ -1502,6 +1523,8 @@ export function Statement({ mode = 'companies' }: { mode?: 'companies' | 'wareho
                       <td className="p-1 border border-slate-200 min-w-[96px]">
                         <input
                           type="text"
+                          data-grid-row={0}
+                          data-grid-col={2}
                           list="st-locations"
                           value={tripDraft.location}
                           onChange={(e) => setTripDraft({ ...tripDraft, location: e.target.value })}
@@ -1528,6 +1551,8 @@ export function Statement({ mode = 'companies' }: { mode?: 'companies' | 'wareho
                         </select>
                         <input
                           type="text"
+                          data-grid-row={0}
+                          data-grid-col={3}
                           value={tripDraft.tractorPlate}
                           onChange={(e) =>
                             setTripDraft({
@@ -1543,6 +1568,8 @@ export function Statement({ mode = 'companies' }: { mode?: 'companies' | 'wareho
                       <td className="p-1 border border-slate-200 min-w-[78px]">
                         <input
                           type="text"
+                          data-grid-row={0}
+                          data-grid-col={4}
                           value={tripDraft.trailerPlate}
                           onChange={(e) =>
                             setTripDraft({
@@ -1559,6 +1586,8 @@ export function Statement({ mode = 'companies' }: { mode?: 'companies' | 'wareho
                         <input
                           ref={voucherInputRef}
                           type="text"
+                          data-grid-row={0}
+                          data-grid-col={5}
                           value={tripDraft.voucherNo}
                           onChange={(e) => setTripDraft({ ...tripDraft, voucherNo: e.target.value })}
                           onKeyDown={(e) => {
@@ -1571,6 +1600,8 @@ export function Statement({ mode = 'companies' }: { mode?: 'companies' | 'wareho
                       <td className="p-1 border border-slate-200 min-w-[65px]">
                         <input
                           type="number"
+                          data-grid-row={0}
+                          data-grid-col={6}
                           step="0.01"
                           min="0"
                           value={tripDraft.cubic}
@@ -1582,6 +1613,8 @@ export function Statement({ mode = 'companies' }: { mode?: 'companies' | 'wareho
                       <td className="p-1 border border-slate-200 min-w-[58px]">
                         <input
                           type="number"
+                          data-grid-row={0}
+                          data-grid-col={7}
                           step="0.01"
                           min="0"
                           value={tripDraft.discount}
@@ -1595,6 +1628,8 @@ export function Statement({ mode = 'companies' }: { mode?: 'companies' | 'wareho
                       <td className="p-1 border border-slate-200 min-w-[74px]">
                         <input
                           type="number"
+                          data-grid-row={0}
+                          data-grid-col={8}
                           step="0.01"
                           min="0"
                           value={tripDraft.price}
@@ -1676,7 +1711,7 @@ export function Statement({ mode = 'companies' }: { mode?: 'companies' | 'wareho
             {canWrite && (
               <div className="no-print hidden md:flex items-center gap-1.5 text-[11px] font-semibold text-slate-500 -mt-2">
                 <Zap className="w-3.5 h-3.5 text-amber-500" />
-                نصيحة للسرعة: اضغط{' '}
+                يمكنك التنقل بين الخانات بالأسهم (← →)، واضغط{' '}
                 <kbd className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-300 text-slate-700 font-mono text-[10px]">
                   Enter
                 </kbd>{' '}

@@ -34,6 +34,7 @@ import {
 } from '../lib/calc'
 import { exportCsv, openExternalUrl } from '../lib/exportCsv'
 import { formatDate, formatMoney, formatNumber, makeId } from '../lib/format'
+import { handleGridKeyDown } from '../lib/gridNav'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { AlBadrLogo } from '../components/AlBadrLogo'
 
@@ -1709,7 +1710,7 @@ export function TruckStatements() {
                 </th>
               </tr>
             </thead>
-            <tbody>
+            <tbody data-grid-nav={mode === 'edit' ? '' : undefined} onKeyDown={mode === 'edit' ? handleGridKeyDown : undefined}>
               {editor.rows.map((r, idx) => {
                 const pr = parsedRows[idx]
                 const calc = calcTruckStatementRow(pr)
@@ -1774,6 +1775,8 @@ export function TruckStatements() {
                       </select>
                       <input
                         type="text"
+                        data-grid-row={idx}
+                        data-grid-col={0}
                         value={r.tractorPlate}
                         onChange={(e) => updateRow(r.id, { truckId: '', tractorPlate: e.target.value })}
                         placeholder="بابور"
@@ -1783,6 +1786,8 @@ export function TruckStatements() {
                     <td className="p-1 border border-blue-800 min-w-[78px]">
                       <input
                         type="text"
+                        data-grid-row={idx}
+                        data-grid-col={1}
                         value={r.trailerPlate}
                         onChange={(e) => updateRow(r.id, { truckId: '', trailerPlate: e.target.value })}
                         placeholder="مقطورة"
@@ -1795,6 +1800,8 @@ export function TruckStatements() {
                           rowTripsInputRefs.current[r.id] = el
                         }}
                         type="number"
+                        data-grid-row={idx}
+                        data-grid-col={2}
                         min="0"
                         value={r.tripsCount}
                         onChange={(e) => updateRow(r.id, { tripsCount: e.target.value })}
@@ -1804,6 +1811,8 @@ export function TruckStatements() {
                     <td className="p-1 border border-blue-800 min-w-[72px]">
                       <input
                         type="number"
+                        data-grid-row={idx}
+                        data-grid-col={3}
                         step="0.01"
                         min="0"
                         value={r.cubic}
@@ -1814,6 +1823,8 @@ export function TruckStatements() {
                     <td className="p-1 border border-blue-800 min-w-[68px]">
                       <input
                         type="number"
+                        data-grid-row={idx}
+                        data-grid-col={4}
                         step="0.01"
                         min="0"
                         value={r.discount}
@@ -1827,6 +1838,8 @@ export function TruckStatements() {
                     <td className="p-1 border border-blue-800 min-w-[78px]">
                       <input
                         type="number"
+                        data-grid-row={idx}
+                        data-grid-col={5}
                         step="0.01"
                         min="0"
                         value={r.unitPrice}
@@ -1840,6 +1853,8 @@ export function TruckStatements() {
                     <td className="p-1 border border-blue-800 min-w-[92px]">
                       <input
                         type="text"
+                        data-grid-row={idx}
+                        data-grid-col={6}
                         list="ts-materials"
                         value={r.materialName}
                         onChange={(e) => updateRow(r.id, { materialName: e.target.value })}
@@ -1850,6 +1865,8 @@ export function TruckStatements() {
                     <td className="p-1 border border-blue-800 min-w-[98px]">
                       <input
                         type="text"
+                        data-grid-row={idx}
+                        data-grid-col={7}
                         list="ts-locations"
                         value={r.location}
                         onChange={(e) => updateRow(r.id, { location: e.target.value })}
@@ -1867,6 +1884,8 @@ export function TruckStatements() {
                       className={`${showCrusherInPrint ? '' : 'no-print '}p-1 border border-blue-800 min-w-[115px] bg-emerald-50/30`}
                     >
                       <select
+                        data-grid-row={idx}
+                        data-grid-col={8}
                         value={r.crusherPartyId}
                         onChange={(e) => updateRow(r.id, { crusherPartyId: e.target.value })}
                         className="w-full border border-emerald-300 rounded px-1 py-1 text-[11px] bg-white font-semibold"
@@ -1961,7 +1980,11 @@ export function TruckStatements() {
             </button>
             <span className="hidden md:inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-500">
               <Zap className="w-3.5 h-3.5 text-amber-500" />
-              نصيحة للسرعة: اضغط <kbd className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-300 text-slate-700 font-mono text-[10px]">Enter</kbd> في خانة الموقع لإضافة صف جديد تلقائياً بنفس السيارة والتكعيب
+              يمكنك التنقل بين الخانات بالأسهم (← → ↑ ↓) مثل الإكسيل، واضغط{' '}
+              <kbd className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-300 text-slate-700 font-mono text-[10px]">
+                Enter
+              </kbd>{' '}
+              في خانة الموقع لإضافة صف جديد تلقائياً بنفس السيارة والتكعيب
             </span>
           </div>
         )}
@@ -1974,7 +1997,7 @@ export function TruckStatements() {
               تصفية الحساب
             </div>
             <table className="w-full text-sm border-collapse">
-              <tbody>
+              <tbody data-grid-nav={mode === 'edit' ? '' : undefined} onKeyDown={mode === 'edit' ? handleGridKeyDown : undefined}>
                 <tr className="border-b border-blue-200">
                   <td className="py-2 px-4 font-bold text-slate-800">إجمالي المستحق</td>
                   <td className="py-2 px-4 text-left font-extrabold tabular-nums">
@@ -1987,6 +2010,8 @@ export function TruckStatements() {
                     {mode === 'edit' ? (
                       <input
                         type="number"
+                        data-grid-row={0}
+                        data-grid-col={0}
                         step="0.01"
                         value={editor.previousBalance}
                         onChange={(e) => setEditor({ ...editor, previousBalance: e.target.value })}
@@ -2011,6 +2036,8 @@ export function TruckStatements() {
                     {mode === 'edit' ? (
                       <input
                         type="number"
+                        data-grid-row={1}
+                        data-grid-col={0}
                         step="0.01"
                         min="0"
                         value={editor.custodyDeduction}
@@ -2030,6 +2057,8 @@ export function TruckStatements() {
                     {mode === 'edit' ? (
                       <input
                         type="number"
+                        data-grid-row={2}
+                        data-grid-col={0}
                         step="0.01"
                         min="0"
                         value={editor.paymentOnAccount}
@@ -2206,7 +2235,7 @@ export function TruckStatements() {
                     )}
                   </tr>
                 </thead>
-                <tbody>
+                <tbody data-grid-nav={mode === 'edit' ? '' : undefined} onKeyDown={mode === 'edit' ? handleGridKeyDown : undefined}>
                   {editor.custodies.length === 0 ? (
                     <tr>
                       <td
@@ -2217,12 +2246,14 @@ export function TruckStatements() {
                       </td>
                     </tr>
                   ) : (
-                    editor.custodies.map((c) => (
+                    editor.custodies.map((c, idx) => (
                       <tr key={c.id}>
                         <td className="p-1.5 border border-blue-800 text-center">
                           {mode === 'edit' ? (
                             <input
                               type="number"
+                              data-grid-row={idx}
+                              data-grid-col={0}
                               step="0.01"
                               min="0"
                               value={c.amount}
@@ -2246,6 +2277,8 @@ export function TruckStatements() {
                           {mode === 'edit' ? (
                             <input
                               type="date"
+                              data-grid-row={idx}
+                              data-grid-col={1}
                               value={c.custodyDate}
                               onChange={(e) =>
                                 setEditor({
@@ -2265,6 +2298,8 @@ export function TruckStatements() {
                           {mode === 'edit' ? (
                             <input
                               type="text"
+                              data-grid-row={idx}
+                              data-grid-col={2}
                               value={c.notes}
                               onChange={(e) =>
                                 setEditor({

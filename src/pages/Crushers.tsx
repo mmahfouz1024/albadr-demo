@@ -31,6 +31,7 @@ import {
 } from '../lib/calc'
 import { exportCsv, openExternalUrl } from '../lib/exportCsv'
 import { formatDate, formatMoney, formatNumber, makeId } from '../lib/format'
+import { handleGridKeyDown } from '../lib/gridNav'
 import type {
   CrusherSourceKind,
   CrusherStatement,
@@ -1205,8 +1206,8 @@ export function Crushers() {
                     <th className="py-1.5 px-3 border border-emerald-900 text-left font-extrabold">الإجمالي (ج.م)</th>
                   </tr>
                 </thead>
-                <tbody>
-                  {visibleMaterialRows.map((m) => (
+                <tbody data-grid-nav={viewMode === 'edit' ? '' : undefined} onKeyDown={viewMode === 'edit' ? handleGridKeyDown : undefined}>
+                  {visibleMaterialRows.map((m, mIdx) => (
                     <tr key={m.materialName} className={m.cubic > 0 ? 'bg-white' : 'bg-slate-50/60'}>
                       <td className="py-1.5 px-3 border border-emerald-900 font-bold text-emerald-950 whitespace-nowrap">
                         {m.materialName}
@@ -1218,6 +1219,8 @@ export function Crushers() {
                         {viewMode === 'edit' ? (
                           <input
                             type="number"
+                            data-grid-row={mIdx}
+                            data-grid-col={0}
                             step="0.01"
                             min="0"
                             value={editor.materialPrices[m.materialName] ?? ''}
@@ -1460,7 +1463,7 @@ export function Crushers() {
                       )}
                     </tr>
                   </thead>
-                  <tbody>
+                  <tbody data-grid-nav={viewMode === 'edit' ? '' : undefined} onKeyDown={viewMode === 'edit' ? handleGridKeyDown : undefined}>
                     {editor.rows.map((r, idx) =>
                       viewMode === 'view' ? (
                         <tr key={r.id} className="odd:bg-white even:bg-emerald-50/25">
@@ -1492,6 +1495,8 @@ export function Crushers() {
                           <td className="p-1 border border-emerald-900 w-16">
                             <input
                               type="text"
+                              data-grid-row={idx}
+                              data-grid-col={0}
                               value={r.serialNo}
                               onChange={(e) => updateRow(r.id, { serialNo: e.target.value })}
                               placeholder={String(idx + 1)}
@@ -1501,6 +1506,8 @@ export function Crushers() {
                           <td className="p-1 border border-emerald-900 min-w-[118px]">
                             <input
                               type="date"
+                              data-grid-row={idx}
+                              data-grid-col={1}
                               value={r.receiptDate}
                               onChange={(e) => updateRow(r.id, { receiptDate: e.target.value })}
                               className="w-full border border-slate-300 rounded px-1 py-1 text-[11px]"
@@ -1512,6 +1519,8 @@ export function Crushers() {
                                 receiptInputRefs.current[r.id] = el
                               }}
                               type="text"
+                              data-grid-row={idx}
+                              data-grid-col={2}
                               value={r.receiptNo}
                               onChange={(e) => updateRow(r.id, { receiptNo: e.target.value })}
                               placeholder="رقم الإيصال"
@@ -1521,6 +1530,8 @@ export function Crushers() {
                           <td className="p-1 border border-emerald-900 min-w-[115px]">
                             <input
                               type="text"
+                              data-grid-row={idx}
+                              data-grid-col={3}
                               value={r.accountName}
                               onChange={(e) => updateRow(r.id, { accountName: e.target.value })}
                               placeholder={data.company.name}
@@ -1544,6 +1555,8 @@ export function Crushers() {
                             <div className="grid grid-cols-2 gap-1">
                               <input
                                 type="text"
+                                data-grid-row={idx}
+                                data-grid-col={4}
                                 value={r.tractorPlate}
                                 onChange={(e) => updateRow(r.id, { truckId: '', tractorPlate: e.target.value })}
                                 placeholder="بابور"
@@ -1551,6 +1564,8 @@ export function Crushers() {
                               />
                               <input
                                 type="text"
+                                data-grid-row={idx}
+                                data-grid-col={5}
                                 value={r.trailerPlate}
                                 onChange={(e) => updateRow(r.id, { truckId: '', trailerPlate: e.target.value })}
                                 placeholder="مقطورة"
@@ -1561,6 +1576,8 @@ export function Crushers() {
                           <td className="p-1 border border-emerald-900 w-20">
                             <input
                               type="number"
+                              data-grid-row={idx}
+                              data-grid-col={6}
                               step="0.01"
                               min="0"
                               value={r.cubic}
@@ -1589,6 +1606,8 @@ export function Crushers() {
                             ) : (
                               <input
                                 type="text"
+                                data-grid-row={idx}
+                                data-grid-col={7}
                                 list="crusher-materials-list"
                                 value={r.materialName}
                                 onChange={(e) => updateRow(r.id, { materialName: e.target.value })}
@@ -1650,7 +1669,8 @@ export function Crushers() {
                   </button>
                   <span className="hidden md:inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-500">
                     <Zap className="w-3.5 h-3.5 text-amber-500" />
-                    اضغط <kbd className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-300 text-slate-700 font-mono text-[10px]">Enter</kbd>{' '}
+                    تنقّل بين الخانات بالأسهم (← → ↑ ↓)، واضغط{' '}
+                    <kbd className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-300 text-slate-700 font-mono text-[10px]">Enter</kbd>{' '}
                     {editor.sourceKind === 'quarry'
                       ? 'في خانة التكعيب لإضافة إيصال جديد فوراً'
                       : 'في خانة النوع لإضافة إيصال جديد فوراً'}
