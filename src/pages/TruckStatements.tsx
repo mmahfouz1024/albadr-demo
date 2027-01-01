@@ -13,9 +13,11 @@ import {
   Plus,
   Printer,
   Save,
+  Search,
   Trash2,
   Truck as TruckIcon,
   UserPlus,
+  X,
   Zap,
 } from 'lucide-react'
 import { useAuth } from '../data/auth'
@@ -93,6 +95,17 @@ function formatStatementNo(n?: number): string {
   return String(n).padStart(6, '0')
 }
 
+function normalizeSearchText(v: string): string {
+  return v
+    .trim()
+    .toLowerCase()
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/\s+/g, ' ')
+}
+
 export function TruckStatements() {
   const { profile } = useAuth()
   const {
@@ -130,6 +143,7 @@ export function TruckStatements() {
   )
 
   const [partyFilter, setPartyFilter] = useState(searchParams.get('partyId') ?? '')
+  const [searchQuery, setSearchQuery] = useState('')
   const [editor, setEditor] = useState<EditorState | null>(null)
   const [mode, setMode] = useState<'list' | 'edit' | 'view'>('list')
   const [saving, setSaving] = useState(false)
@@ -177,11 +191,37 @@ export function TruckStatements() {
   }, [editor?.rows, mode])
 
   const filteredStatements = useMemo(() => {
+    const q = normalizeSearchText(searchQuery)
+    const tokens = q ? q.split(' ').filter(Boolean) : []
     return data.truckStatements.filter((s) => {
       if (partyFilter && s.partyId !== partyFilter) return false
+      if (tokens.length > 0) {
+        const ownerName = partyMap.get(s.partyId)?.name ?? ''
+        const statusLabel = s.status === 'settled' ? 'تمت التصفية' : 'مفتوح'
+        const rowsText = s.rows
+          .map((r) => `${r.tractorPlate} ${r.trailerPlate ?? ''} ${r.materialName} ${r.location}`)
+          .join(' ')
+        const haystack = normalizeSearchText(
+          [
+            ownerName,
+            String(s.statementNo),
+            formatStatementNo(s.statementNo),
+            s.issueDate,
+            s.periodFrom,
+            s.periodTo,
+            formatDate(s.issueDate),
+            formatDate(s.periodFrom),
+            formatDate(s.periodTo),
+            s.notes ?? '',
+            statusLabel,
+            rowsText,
+          ].join(' '),
+        )
+        if (!tokens.every((tok) => haystack.includes(tok))) return false
+      }
       return true
     })
-  }, [data.truckStatements, partyFilter])
+  }, [data.truckStatements, partyFilter, searchQuery, partyMap])
 
   const suggestPreviousBalance = useCallback(
     (partyId: string, excludeId?: string): number => {
@@ -776,62 +816,93 @@ export function TruckStatements() {
         </div>
 
         {/* Filter & summary bar */}
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          <div className="flex items-center gap-2 flex-1 max-w-md">
-            <label className="text-xs font-bold text-slate-600 shrink-0">صاحب العجل:</label>
-            <select
-              value={partyFilter}
-              onChange={(e) => {
-                setPartyFilter(e.target.value)
-                if (e.target.value) setSearchParams({ partyId: e.target.value }, { replace: true })
-                else setSearchParams({}, { replace: true })
-              }}
-              className="w-full border border-slate-300 rounded-xl px-3 py-1.5 text-sm bg-white focus:ring-2 focus:ring-brand-500 focus:outline-none"
-            >
-              <option value="">الكل ({data.truckStatements.length} كشف)</option>
-              {truckOwners.length > 0 && (
-                <optgroup label="أصحاب العجل">
-                  {truckOwners.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </optgroup>
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-3.5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 flex-1">
+            <div className="relative flex-1 max-w-md">
+              <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="ابحث بالاسم، رقم الكشف، رقم العربية، الموقع، الخامة..."
+                aria-label="بحث في الكشوفات المحفوظة"
+                className="w-full border border-slate-300 rounded-xl pr-9 pl-8 py-1.5 text-sm bg-white focus:ring-2 focus:ring-brand-500 focus:outline-none"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="مسح البحث"
+                  className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 absolute left-1.5 top-1/2 -translate-y-1/2"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
               )}
-              {customers.length > 0 && (
-                <optgroup label="الشركات / العملاء">
-                  {customers.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-              {warehouses.length > 0 && (
-                <optgroup label="أصحاب المخازن (المشاون)">
-                  {warehouses.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-              {suppliers.length > 0 && (
-                <optgroup label="الموردين والمحاجر">
-                  {suppliers.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-            </select>
+            </div>
+
+            <div className="flex items-center gap-2 sm:w-64 lg:w-72">
+              <label className="text-xs font-bold text-slate-600 shrink-0">صاحب العجل:</label>
+              <select
+                value={partyFilter}
+                onChange={(e) => {
+                  setPartyFilter(e.target.value)
+                  if (e.target.value) setSearchParams({ partyId: e.target.value }, { replace: true })
+                  else setSearchParams({}, { replace: true })
+                }}
+                className="w-full border border-slate-300 rounded-xl px-3 py-1.5 text-sm bg-white focus:ring-2 focus:ring-brand-500 focus:outline-none"
+              >
+                <option value="">الكل ({data.truckStatements.length} كشف)</option>
+                {truckOwners.length > 0 && (
+                  <optgroup label="أصحاب العجل">
+                    {truckOwners.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {customers.length > 0 && (
+                  <optgroup label="الشركات / العملاء">
+                    {customers.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {warehouses.length > 0 && (
+                  <optgroup label="أصحاب المخازن (المشاون)">
+                    {warehouses.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {suppliers.length > 0 && (
+                  <optgroup label="الموردين والمحاجر">
+                    {suppliers.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+              </select>
+            </div>
           </div>
-          <div className="text-xs sm:text-sm px-2">
-            <span className="text-slate-500">إجمالي المتبقي: </span>
-            <span className="font-extrabold text-brand-900 tabular-nums">
-              {formatMoney(totalAllDue)} ج.م
-            </span>
+          <div className="text-xs sm:text-sm px-2 flex items-center justify-between lg:justify-end gap-2 shrink-0">
+            {(searchQuery.trim() || partyFilter) && (
+              <span className="text-[11px] font-bold bg-blue-50 text-brand-900 border border-blue-200 px-2 py-0.5 rounded-full tabular-nums">
+                {filteredStatements.length} كشف
+              </span>
+            )}
+            <div>
+              <span className="text-slate-500">إجمالي المتبقي: </span>
+              <span className="font-extrabold text-brand-900 tabular-nums">
+                {formatMoney(totalAllDue)} ج.م
+              </span>
+            </div>
           </div>
         </div>
 
@@ -839,15 +910,37 @@ export function TruckStatements() {
         {filteredStatements.length === 0 ? (
           <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center space-y-3">
             <TruckIcon className="w-10 h-10 text-slate-300 mx-auto" />
-            <p className="text-slate-500 text-sm">لا توجد كشوفات محفوظة بعد.</p>
-            <button
-              type="button"
-              onClick={() => openNewStatement()}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-brand-900 text-white text-sm font-bold"
-            >
-              <Plus className="w-4 h-4" />
-              إنشاء أول كشف حساب
-            </button>
+            {data.truckStatements.length > 0 && (searchQuery.trim() || partyFilter) ? (
+              <>
+                <p className="text-slate-600 text-sm font-semibold">
+                  لا توجد كشوفات مطابقة للبحث.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('')
+                    setPartyFilter('')
+                    setSearchParams({}, { replace: true })
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-sm font-bold"
+                >
+                  <X className="w-4 h-4" />
+                  مسح البحث والفلتر
+                </button>
+              </>
+            ) : (
+              <>
+                <p className="text-slate-500 text-sm">لا توجد كشوفات محفوظة بعد.</p>
+                <button
+                  type="button"
+                  onClick={() => openNewStatement()}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-brand-900 text-white text-sm font-bold"
+                >
+                  <Plus className="w-4 h-4" />
+                  إنشاء أول كشف حساب
+                </button>
+              </>
+            )}
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
