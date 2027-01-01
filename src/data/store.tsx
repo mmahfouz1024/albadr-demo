@@ -146,8 +146,15 @@ interface StoreContextValue {
   upsertParty: (party: Party) => Promise<Party>
   deleteParty: (id: string) => Promise<void>
   upsertMaterial: (material: Material) => Promise<Material>
+  ensureMaterialByName: (rawName: string) => Promise<Material>
   deleteMaterial: (id: string) => Promise<void>
   upsertTruck: (truck: Truck) => Promise<Truck>
+  ensureTruckByPlate: (
+    rawTractor: string,
+    rawTrailer?: string,
+    capacityM3?: number,
+    ownerPartyId?: string,
+  ) => Promise<Truck | null>
   deleteTruck: (id: string) => Promise<void>
   upsertTrip: (trip: Trip) => Promise<Trip>
   deleteTrip: (id: string) => Promise<void>
@@ -551,6 +558,37 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     return saved
   }
 
+  const ensureMaterialByName = async (rawName: string): Promise<Material> => {
+    const name = rawName.trim().replace(/\s+/g, ' ')
+    if (!name) {
+      throw new Error('برجاء كتابة نوع الخامة أولاً.')
+    }
+    const existingLocal = data.materials.find(
+      (m) => m.name.trim().replace(/\s+/g, ' ') === name,
+    )
+    if (existingLocal) return existingLocal
+
+    const { data: foundRow, error: findErr } = await supabase
+      .from('materials')
+      .select('*')
+      .eq('name', name)
+      .maybeSingle()
+    if (!findErr && foundRow) {
+      const found: Material = {
+        id: String(foundRow.id),
+        name: foundRow.name,
+        unit: foundRow.unit || 'م3',
+      }
+      setData((prev) => {
+        if (prev.materials.some((m) => m.id === found.id)) return prev
+        return { ...prev, materials: [...prev.materials, found] }
+      })
+      return found
+    }
+
+    return upsertMaterial({ id: 'new', name, unit: 'م3' })
+  }
+
   const deleteMaterial = async (id: string) => {
     setError(null)
     const { error: err } = await supabase.from('materials').delete().eq('id', Number(id))
@@ -594,6 +632,32 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       return { ...prev, trucks: next }
     })
     return saved
+  }
+
+  const ensureTruckByPlate = async (
+    rawTractor: string,
+    rawTrailer?: string,
+    capacityM3?: number,
+    ownerPartyId?: string,
+  ): Promise<Truck | null> => {
+    const plate = rawTractor.trim()
+    const trailerPlate = (rawTrailer ?? '').trim()
+    if (!plate) return null
+
+    const existing = data.trucks.find(
+      (t) =>
+        t.plate.trim() === plate &&
+        (t.trailerPlate ?? '').trim() === trailerPlate,
+    )
+    if (existing) return existing
+
+    return upsertTruck({
+      id: 'new',
+      plate,
+      trailerPlate: trailerPlate || undefined,
+      capacityM3: Math.max(0, Number(capacityM3) || 0),
+      supplierId: ownerPartyId && isDbId(ownerPartyId) ? ownerPartyId : undefined,
+    })
   }
 
   const deleteTruck = async (id: string) => {
@@ -1154,8 +1218,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         upsertParty,
         deleteParty,
         upsertMaterial,
+        ensureMaterialByName,
         deleteMaterial,
         upsertTruck,
+        ensureTruckByPlate,
         deleteTruck,
         upsertTrip,
         deleteTrip,

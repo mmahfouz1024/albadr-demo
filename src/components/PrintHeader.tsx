@@ -52,7 +52,11 @@ export function PrintHeader({ company, party, from, to, layoutLabel }: PrintHead
       <div className="mt-2 pt-2 border-t border-black flex items-center justify-between text-xs">
         <div>
           <span className="font-bold">
-            {party.type === 'customer' ? 'اسم العميل: ' : 'اسم المورد / شركة النقل: '}
+            {party.type === 'warehouse'
+              ? 'اسم صاحب المخزن: '
+              : party.type === 'customer'
+                ? 'اسم العميل: '
+                : 'اسم المورد / شركة النقل: '}
           </span>
           <span className="font-extrabold">{party.name}</span>
           {party.notes && <span className="mr-2">({party.notes})</span>}

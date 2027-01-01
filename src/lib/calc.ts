@@ -97,8 +97,12 @@ export function calcTruckStatementSummary(
   }
 }
 
+export function isCustomerLikeParty(type: Party['type']): boolean {
+  return type === 'customer' || type === 'warehouse'
+}
+
 export function getPartyTrips(trips: Trip[], party: Party): Trip[] {
-  if (party.type === 'customer') {
+  if (isCustomerLikeParty(party.type)) {
     return trips.filter((t) => t.customerId === party.id)
   }
   return trips.filter((t) => t.supplierId === party.id)
@@ -106,11 +110,11 @@ export function getPartyTrips(trips: Trip[], party: Party): Trip[] {
 
 export function getTripAmountForParty(trip: Trip, partyType: Party['type']): number {
   const c = calcTrip(trip)
-  return partyType === 'customer' ? c.saleTotal : c.purchaseTotal
+  return isCustomerLikeParty(partyType) ? c.saleTotal : c.purchaseTotal
 }
 
 export function getTripPriceForParty(trip: Trip, partyType: Party['type']): number {
-  return partyType === 'customer' ? trip.salePrice : trip.purchasePrice
+  return isCustomerLikeParty(partyType) ? trip.salePrice : trip.purchasePrice
 }
 
 export function calcPartyBalance(
@@ -258,7 +262,7 @@ export function buildLedgerRows(
   groupWeekly: boolean,
 ): LedgerRow[] {
   const matMap = new Map(materials.map((m) => [m.id, m.name]))
-  const isCustomer = party.type === 'customer'
+  const isCustomer = isCustomerLikeParty(party.type)
 
   interface RawEntry {
     id: string
@@ -489,7 +493,12 @@ export const STANDARD_CRUSHER_MATERIALS = [
 
 export const STANDARD_QUARRY_MATERIALS = [
   'رمل',
+  'رمل حرش',
+  'رملة مهزوزة',
+  'رملة حمراء',
   'تربة زلطية',
+  'كولينا ناعمة',
+  'كولينا مدبشة',
   'كوالينا',
   'تراب',
   'حيبة',
@@ -513,7 +522,7 @@ export function inferCrusherSourceKind(
       const quarrySet = new Set<string>(STANDARD_QUARRY_MATERIALS)
       const allNonCrusher = nonEmpty.every((m) => !crusherSet.has(m))
       const hasQuarryMatch = nonEmpty.some(
-        (m) => quarrySet.has(m) || /(رمل|زلطي|كوالين|تراب|حيب|دبش)/.test(m),
+        (m) => quarrySet.has(m) || /(رمل|زلطي|كولين|كوالين|تراب|حيب|دبش)/.test(m),
       )
       if (allNonCrusher && hasQuarryMatch) {
         return 'quarry'

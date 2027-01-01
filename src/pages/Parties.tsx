@@ -28,6 +28,11 @@ const TAB_LABELS: Record<PartyType, { tab: string; single: string; sumLabel: str
     single: 'عميل / شركة',
     sumLabel: 'إجمالي المستحق على العملاء: ',
   },
+  warehouse: {
+    tab: 'أصحاب المخازن',
+    single: 'صاحب مخزن / مشونة',
+    sumLabel: 'إجمالي المستحق على المخازن: ',
+  },
   supplier: {
     tab: 'الموردين والمحاجر',
     single: 'مورد / محجر',
@@ -125,10 +130,10 @@ export function Parties() {
         </button>
       </div>
 
-      {/* 3 Tabs + Summary */}
+      {/* 4 Tabs + Summary */}
       <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 bg-white rounded-2xl border border-slate-200 shadow-sm p-3">
         <div className="flex flex-wrap bg-slate-100 p-1 rounded-xl gap-1">
-          {(['truck_owner', 'customer', 'supplier'] as PartyType[]).map((t) => (
+          {(['truck_owner', 'customer', 'warehouse', 'supplier'] as PartyType[]).map((t) => (
             <button
               key={t}
               type="button"
@@ -212,7 +217,7 @@ export function Parties() {
                     <div className="text-slate-400">الرصيد الحالي</div>
                     <div
                       className={`font-extrabold text-base tabular-nums mt-0.5 ${
-                        tab === 'customer' ? 'text-brand-900' : 'text-rose-700'
+                        tab === 'customer' || tab === 'warehouse' ? 'text-brand-900' : 'text-rose-700'
                       }`}
                     >
                       {formatMoney(balance)}
@@ -229,6 +234,15 @@ export function Parties() {
                 >
                   <Truck className="w-4 h-4" />
                   كشف أصحاب العجل
+                </button>
+              ) : party.type === 'warehouse' ? (
+                <button
+                  type="button"
+                  onClick={() => navigate(`/warehouses?partyId=${party.id}`)}
+                  className="w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-xl bg-teal-50 hover:bg-teal-700 text-teal-900 hover:text-white text-sm font-bold transition-colors"
+                >
+                  <FileSpreadsheet className="w-4 h-4" />
+                  كشف حساب المخزن
                 </button>
               ) : (
                 <button
@@ -270,6 +284,7 @@ export function Parties() {
               >
                 <option value="truck_owner">صاحب عجل (جرار / مقطورة)</option>
                 <option value="customer">عميل / شركة</option>
+                <option value="warehouse">صاحب مخزن / مشونة</option>
                 <option value="supplier">مورد / محجر</option>
               </select>
             </div>

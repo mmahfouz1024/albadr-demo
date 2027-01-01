@@ -341,3 +341,35 @@ export function CrushersAppIcon({ className = 'w-8 h-8 sm:w-9 sm:h-9' }: IconPro
     </svg>
   )
 }
+
+/** Warehouse / stockpile depot icon with pitched roof, open bay, sand/gravel mound, and teal badge */
+export function WarehousesAppIcon({ className = 'w-8 h-8 sm:w-9 sm:h-9' }: IconProps) {
+  return (
+    <svg viewBox="0 0 48 48" fill="none" className={className} aria-hidden="true">
+      {/* Ground line */}
+      <rect x="6" y="38.5" width="36" height="2.6" rx="1.3" fill="#ffffff" fillOpacity="0.34" />
+      {/* Roof */}
+      <path
+        d="M6.5 21.5L24 9.5L41.5 21.5C42.3 22.1 42 23.4 41 23.4H7C6 23.4 5.7 22.1 6.5 21.5Z"
+        fill="#ffffff"
+      />
+      {/* Depot body */}
+      <path
+        d="M9.5 23.4H38.5V36.8C38.5 37.9 37.6 38.8 36.5 38.8H11.5C10.4 38.8 9.5 37.9 9.5 36.8V23.4Z"
+        fill="#ffffff"
+        fillOpacity="0.9"
+      />
+      {/* Open bay doorway */}
+      <rect x="15.5" y="25.8" width="17" height="13" rx="2" fill="#0f766e" fillOpacity="0.24" />
+      {/* Stacked material mound inside bay */}
+      <path
+        d="M17 38.8L22.2 30.8C22.8 29.9 24.2 29.9 24.8 30.8L31 38.8H17Z"
+        fill="#fde68a"
+      />
+      <circle cx="23.5" cy="34.2" r="1.1" fill="#d97706" fillOpacity="0.55" />
+      <circle cx="26.3" cy="36.2" r="1" fill="#d97706" fillOpacity="0.45" />
+      {/* Accent bar on top roof */}
+      <rect x="19" y="18.2" width="10" height="2.4" rx="1.2" fill="#5eead4" />
+    </svg>
+  )
+}

@@ -38,7 +38,7 @@ export function Dashboard() {
   const customerBalances = useMemo(
     () =>
       data.parties
-        .filter((p) => p.type === 'customer')
+        .filter((p) => p.type === 'customer' || p.type === 'warehouse')
         .map((p) => ({ party: p, balance: calcPartyBalance(p, data.trips, data.payments) }))
         .sort((a, b) => b.balance - a.balance),
     [data.parties, data.trips, data.payments],
@@ -164,7 +164,7 @@ export function Dashboard() {
         <StatCard
           label="إجمالي مستحق على العملاء"
           value={`${formatMoney(totalCustomersDue)} ج.م`}
-          sublabel={`${customerBalances.length} عميل مسجل`}
+          sublabel={`${customerBalances.length} عميل ومخزن مسجل`}
           icon={Users}
           accent="blue"
         />

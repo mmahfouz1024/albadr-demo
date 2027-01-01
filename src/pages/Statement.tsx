@@ -22,6 +22,7 @@ import {
   getTripAmountForParty,
   getTripPriceForParty,
   getUniqueLocations,
+  isCustomerLikeParty,
   round2,
 } from '../lib/calc'
 import { exportCsv, openExternalUrl } from '../lib/exportCsv'
@@ -41,10 +42,12 @@ type StatementLayout = 'detailed' | 'ledger'
 
 interface TripDraftState {
   id?: string
-  materialId: string
+  materialName: string
   date: string
   location: string
   truckId: string
+  tractorPlate: string
+  trailerPlate: string
   voucherNo: string
   cubic: string
   discount: string
@@ -69,11 +72,14 @@ function getDefaultDate(from: string, to: string): string {
   return to || today
 }
 
-export function Statement() {
+export function Statement({ mode = 'companies' }: { mode?: 'companies' | 'warehouses' }) {
+  const isWarehousesMode = mode === 'warehouses'
   const { profile } = useAuth()
   const {
     data,
     upsertParty,
+    ensureMaterialByName,
+    ensureTruckByPlate,
     upsertTrip,
     deleteTrip,
     upsertPayment,
@@ -92,6 +98,14 @@ export function Statement() {
     () => data.parties.filter((p) => p.type === 'customer'),
     [data.parties],
   )
+  const warehouses = useMemo(
+    () => data.parties.filter((p) => p.type === 'warehouse'),
+    [data.parties],
+  )
+  const customerLikeParties = useMemo(
+    () => data.parties.filter((p) => isCustomerLikeParty(p.type)),
+    [data.parties],
+  )
   const suppliers = useMemo(
     () => data.parties.filter((p) => p.type === 'supplier'),
     [data.parties],
@@ -100,7 +114,11 @@ export function Statement() {
     () => data.parties.filter((p) => p.type !== 'truck_owner'),
     [data.parties],
   )
-  const selectableParties = companyParties.length > 0 ? companyParties : data.parties
+  const selectableParties = isWarehousesMode
+    ? warehouses
+    : companyParties.length > 0
+      ? companyParties
+      : data.parties
 
   const initialPartyId =
     queryPartyId && selectableParties.some((p) => p.id === queryPartyId)
@@ -118,7 +136,9 @@ export function Statement() {
   // Quick-add party inline panel
   const [showQuickParty, setShowQuickParty] = useState(false)
   const [quickPartyName, setQuickPartyName] = useState('')
-  const [quickPartyType, setQuickPartyType] = useState<'customer' | 'supplier'>('customer')
+  const [quickPartyType, setQuickPartyType] = useState<'customer' | 'warehouse' | 'supplier'>(
+    isWarehousesMode ? 'warehouse' : 'customer',
+  )
   const [quickPartyPhone, setQuickPartyPhone] = useState('')
   const [quickPartyOpening, setQuickPartyOpening] = useState('0')
   const [quickPartySaving, setQuickPartySaving] = useState(false)
@@ -126,15 +146,17 @@ export function Statement() {
 
   // Trip inline draft
   const [tripDraft, setTripDraft] = useState<TripDraftState>(() => ({
-    materialId: data.materials[0]?.id ?? '',
+    materialName: data.materials[0]?.name ?? '',
     date: getDefaultDate(defaultRange.from, defaultRange.to),
     location: '',
     truckId: '',
+    tractorPlate: '',
+    trailerPlate: '',
     voucherNo: '',
     cubic: '',
     discount: '0',
     price: '',
-    customerIdForSupplier: customers[0]?.id ?? '',
+    customerIdForSupplier: customerLikeParties[0]?.id ?? '',
     notes: '',
   }))
   const [savingTrip, setSavingTrip] = useState(false)
@@ -161,13 +183,13 @@ export function Statement() {
   }, [queryPartyId, selectableParties, partyId])
 
   useEffect(() => {
-    if (!tripDraft.materialId && data.materials[0]?.id) {
-      setTripDraft((prev) => ({ ...prev, materialId: data.materials[0].id }))
+    if (!tripDraft.materialName && data.materials[0]?.name) {
+      setTripDraft((prev) => ({ ...prev, materialName: data.materials[0].name }))
     }
-    if (!tripDraft.customerIdForSupplier && customers[0]?.id) {
-      setTripDraft((prev) => ({ ...prev, customerIdForSupplier: customers[0].id }))
+    if (!tripDraft.customerIdForSupplier && customerLikeParties[0]?.id) {
+      setTripDraft((prev) => ({ ...prev, customerIdForSupplier: customerLikeParties[0].id }))
     }
-  }, [data.materials, customers, tripDraft.materialId, tripDraft.customerIdForSupplier])
+  }, [data.materials, customerLikeParties, tripDraft.materialName, tripDraft.customerIdForSupplier])
 
   const party = useMemo(
     () => selectableParties.find((p) => p.id === partyId) ?? selectableParties[0],
@@ -225,7 +247,11 @@ export function Statement() {
     e.preventDefault()
     const trimmed = quickPartyName.trim()
     if (trimmed.length < 2) {
-      setQuickPartyError('اكتب اسم الشركة أو المورد (حرفين على الأقل).')
+      setQuickPartyError(
+        isWarehousesMode
+          ? 'اكتب اسم صاحب المخزن أو المشونة (حرفين على الأقل).'
+          : 'اكتب اسم الشركة أو المورد (حرفين على الأقل).',
+      )
       return
     }
     setQuickPartySaving(true)
@@ -234,7 +260,7 @@ export function Statement() {
       const saved = await upsertParty({
         id: makeId(),
         name: trimmed,
-        type: quickPartyType as PartyType,
+        type: (isWarehousesMode ? 'warehouse' : quickPartyType) as PartyType,
         phone: quickPartyPhone.trim() || undefined,
         openingBalance: Number(quickPartyOpening) || 0,
       })
@@ -259,6 +285,8 @@ export function Statement() {
     setTripDraft((prev) => ({
       ...prev,
       truckId,
+      tractorPlate: tr ? tr.plate : '',
+      trailerPlate: tr ? (tr.trailerPlate ?? '') : '',
       cubic: tr ? String(tr.capacityM3) : prev.cubic,
     }))
   }
@@ -266,15 +294,17 @@ export function Statement() {
   const resetTripDraftToAdd = (keepLast = true) => {
     setTripDraft((prev) => ({
       id: undefined,
-      materialId: keepLast ? prev.materialId || data.materials[0]?.id || '' : data.materials[0]?.id || '',
+      materialName: keepLast ? prev.materialName || data.materials[0]?.name || '' : data.materials[0]?.name || '',
       date: keepLast ? prev.date : getDefaultDate(from, to),
       location: keepLast ? prev.location : '',
       truckId: keepLast ? prev.truckId : '',
+      tractorPlate: keepLast ? prev.tractorPlate : '',
+      trailerPlate: keepLast ? prev.trailerPlate : '',
       voucherNo: '',
       cubic: keepLast ? prev.cubic : '',
       discount: '0',
       price: keepLast ? prev.price : '',
-      customerIdForSupplier: prev.customerIdForSupplier || customers[0]?.id || '',
+      customerIdForSupplier: prev.customerIdForSupplier || customerLikeParties[0]?.id || '',
       notes: '',
       existingOtherPrice: undefined,
       existingSupplierId: undefined,
@@ -283,13 +313,16 @@ export function Statement() {
 
   const startEditTrip = (trip: Trip) => {
     if (!party) return
-    const isCustomerView = party.type === 'customer'
+    const isCustomerView = isCustomerLikeParty(party.type)
+    const tr = truckMap.get(trip.truckId)
     setTripDraft({
       id: trip.id,
-      materialId: trip.materialId,
+      materialName: materialMap.get(trip.materialId) ?? '',
       date: trip.date,
       location: trip.location,
       truckId: trip.truckId,
+      tractorPlate: tr?.plate ?? '',
+      trailerPlate: tr?.trailerPlate ?? '',
       voucherNo: trip.voucherNo,
       cubic: String(trip.cubic),
       discount: String(trip.discount),
@@ -308,13 +341,16 @@ export function Statement() {
 
   const startDuplicateTrip = (trip: Trip) => {
     if (!party) return
-    const isCustomerView = party.type === 'customer'
+    const isCustomerView = isCustomerLikeParty(party.type)
+    const tr = truckMap.get(trip.truckId)
     setTripDraft({
       id: undefined,
-      materialId: trip.materialId,
+      materialName: materialMap.get(trip.materialId) ?? '',
       date: trip.date,
       location: trip.location,
       truckId: trip.truckId,
+      tractorPlate: tr?.plate ?? '',
+      trailerPlate: tr?.trailerPlate ?? '',
       voucherNo: '',
       cubic: String(trip.cubic),
       discount: '0',
@@ -335,8 +371,8 @@ export function Statement() {
 
   const handleSaveTrip = async () => {
     if (!party) return
-    if (!tripDraft.materialId) {
-      setFeedback({ type: 'error', text: 'اختر نوع الخامة / الصنف أولاً.' })
+    if (!tripDraft.materialName.trim()) {
+      setFeedback({ type: 'error', text: 'اكتب نوع الخامة / الصنف أولاً.' })
       return
     }
     if (!tripDraft.location.trim()) {
@@ -349,37 +385,46 @@ export function Statement() {
       return
     }
 
-    const isCustomerView = party.type === 'customer'
+    const isCustomerView = isCustomerLikeParty(party.type)
     const resolvedCustomerId = isCustomerView
       ? party.id
-      : tripDraft.customerIdForSupplier || customers[0]?.id || ''
+      : tripDraft.customerIdForSupplier || customerLikeParties[0]?.id || ''
     if (!resolvedCustomerId) {
       setFeedback({
         type: 'error',
-        text: 'يلزم وجود عميل / شركة واحدة على الأقل لربط نقلة المورد بها.',
+        text: 'يلزم وجود عميل / شركة أو مخزن واحد على الأقل لربط نقلة المورد بها.',
       })
       return
-    }
-
-    const payload: Trip = {
-      id: tripDraft.id ?? makeId(),
-      date: tripDraft.date || getDefaultDate(from, to),
-      customerId: resolvedCustomerId,
-      supplierId: isCustomerView ? tripDraft.existingSupplierId : party.id,
-      truckId: tripDraft.truckId,
-      materialId: tripDraft.materialId,
-      location: tripDraft.location.trim(),
-      voucherNo: tripDraft.voucherNo.trim(),
-      cubic: Number(tripDraft.cubic) || 0,
-      discount: Number(tripDraft.discount) || 0,
-      salePrice: isCustomerView ? Number(tripDraft.price) || 0 : (tripDraft.existingOtherPrice ?? 0),
-      purchasePrice: isCustomerView ? (tripDraft.existingOtherPrice ?? 0) : Number(tripDraft.price) || 0,
-      notes: tripDraft.notes.trim() || undefined,
     }
 
     setSavingTrip(true)
     setFeedback(null)
     try {
+      const savedMat = await ensureMaterialByName(tripDraft.materialName)
+      const resolvedTruck = tripDraft.tractorPlate.trim()
+        ? await ensureTruckByPlate(
+            tripDraft.tractorPlate,
+            tripDraft.trailerPlate,
+            Number(tripDraft.cubic) || 0,
+          )
+        : null
+
+      const payload: Trip = {
+        id: tripDraft.id ?? makeId(),
+        date: tripDraft.date || getDefaultDate(from, to),
+        customerId: resolvedCustomerId,
+        supplierId: isCustomerView ? tripDraft.existingSupplierId : party.id,
+        truckId: resolvedTruck?.id ?? '',
+        materialId: savedMat.id,
+        location: tripDraft.location.trim(),
+        voucherNo: tripDraft.voucherNo.trim(),
+        cubic: Number(tripDraft.cubic) || 0,
+        discount: Number(tripDraft.discount) || 0,
+        salePrice: isCustomerView ? Number(tripDraft.price) || 0 : (tripDraft.existingOtherPrice ?? 0),
+        purchasePrice: isCustomerView ? (tripDraft.existingOtherPrice ?? 0) : Number(tripDraft.price) || 0,
+        notes: tripDraft.notes.trim() || undefined,
+      }
+
       const wasEditing = Boolean(tripDraft.id)
       const saved = await upsertTrip(payload)
       if (from && saved.date < from) setFrom(saved.date)
@@ -527,7 +572,11 @@ export function Statement() {
       onSubmit={(e) => void handleQuickAddParty(e)}
       className="mt-2.5 rounded-xl border border-blue-200 bg-blue-50/60 p-3 space-y-2.5"
     >
-      <div className="text-xs font-extrabold text-brand-900">إضافة شركة / مورد جديد مباشرة:</div>
+      <div className="text-xs font-extrabold text-brand-900">
+        {isWarehousesMode
+          ? 'إضافة صاحب مخزن / مشونة جديد مباشرة:'
+          : 'إضافة شركة / مخزن / مورد جديد مباشرة:'}
+      </div>
       {quickPartyError && (
         <div className="text-[11px] font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-1.5">
           {quickPartyError}
@@ -539,17 +588,26 @@ export function Statement() {
           required
           value={quickPartyName}
           onChange={(e) => setQuickPartyName(e.target.value)}
-          placeholder="اسم الشركة / المورد *"
-          className="sm:col-span-2 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white focus:ring-2 focus:ring-brand-500 focus:outline-none"
+          placeholder={
+            isWarehousesMode
+              ? 'اسم صاحب المخزن / المشونة * (مثال: مخزن حمدي أبو زيد)'
+              : 'اسم الشركة / المخزن / المورد *'
+          }
+          className={`${isWarehousesMode ? 'sm:col-span-3' : 'sm:col-span-2'} border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white focus:ring-2 focus:ring-brand-500 focus:outline-none`}
         />
-        <select
-          value={quickPartyType}
-          onChange={(e) => setQuickPartyType(e.target.value as 'customer' | 'supplier')}
-          className="border border-slate-300 rounded-lg px-2 py-1.5 text-xs bg-white font-semibold"
-        >
-          <option value="customer">عميل / شركة</option>
-          <option value="supplier">مورد / محجر</option>
-        </select>
+        {!isWarehousesMode && (
+          <select
+            value={quickPartyType}
+            onChange={(e) =>
+              setQuickPartyType(e.target.value as 'customer' | 'warehouse' | 'supplier')
+            }
+            className="border border-slate-300 rounded-lg px-2 py-1.5 text-xs bg-white font-semibold"
+          >
+            <option value="customer">عميل / شركة</option>
+            <option value="warehouse">صاحب مخزن / مشونة</option>
+            <option value="supplier">مورد / محجر</option>
+          </select>
+        )}
         <input
           type="number"
           step="0.01"
@@ -595,7 +653,9 @@ export function Statement() {
     return (
       <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-4 max-w-xl mx-auto">
         <p className="text-slate-600 text-sm font-semibold">
-          لا توجد شركات أو موردين مسجلين حالياً لعرض كشف حساب لهم.
+          {isWarehousesMode
+            ? 'لا يوجد أصحاب مخازن (مشاون) مسجلين حالياً لعرض كشف حساب لهم.'
+            : 'لا توجد شركات أو موردين مسجلين حالياً لعرض كشف حساب لهم.'}
         </p>
         {canWrite && (
           <>
@@ -605,7 +665,7 @@ export function Statement() {
               className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-brand-900 text-white text-sm font-bold hover:bg-brand-800"
             >
               <UserPlus className="w-4 h-4" />
-              إضافة شركة / مورد جديد
+              {isWarehousesMode ? 'إضافة صاحب مخزن / مشونة جديد' : 'إضافة شركة / مورد جديد'}
             </button>
             <div className="text-right">{quickPartyForm}</div>
           </>
@@ -685,9 +745,13 @@ export function Statement() {
       {/* Screen Header */}
       <div className="no-print flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <h2 className="text-xl sm:text-2xl font-extrabold text-brand-900">كشف حساب الشركات</h2>
+          <h2 className="text-xl sm:text-2xl font-extrabold text-brand-900">
+            {isWarehousesMode ? 'كشف حساب أصحاب المخازن (المشاون)' : 'كشف حساب الشركات'}
+          </h2>
           <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-            إدخال مباشر سريع للبونات والدفعات — مرتبط تلقائياً بالنقلات والأرصدة والتقارير
+            {isWarehousesMode
+              ? 'إدخال مباشر سريع للبونات والدفعات لأصحاب المخازن والمشاون — مرتبط تلقائياً بالأرصدة والتقارير'
+              : 'إدخال مباشر سريع للبونات والدفعات — مرتبط تلقائياً بالنقلات والأرصدة والتقارير'}
           </p>
         </div>
         <div className="grid grid-cols-3 sm:flex sm:flex-wrap items-center gap-2">
@@ -744,7 +808,7 @@ export function Statement() {
           <div className="lg:col-span-2">
             <div className="flex items-center justify-between gap-2 mb-1">
               <label className="block text-xs font-bold text-slate-600">
-                الشركة / العميل / المورد
+                {isWarehousesMode ? 'صاحب المخزن / المشونة' : 'الشركة / العميل / المخزن / المورد'}
               </label>
               {canWrite && (
                 <button
@@ -765,30 +829,49 @@ export function Statement() {
               onChange={(e) => handlePartyChange(e.target.value)}
               className="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm font-semibold bg-white focus:ring-2 focus:ring-brand-500 focus:outline-none"
             >
-              {customers.length > 0 && (
-                <optgroup label="العملاء / الشركات">
-                  {customers.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-              {suppliers.length > 0 && (
-                <optgroup label="الموردين / المحاجر">
-                  {suppliers.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-              {companyParties.length === 0 &&
-                data.parties.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
+              {isWarehousesMode ? (
+                warehouses.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.name}
                   </option>
-                ))}
+                ))
+              ) : (
+                <>
+                  {customers.length > 0 && (
+                    <optgroup label="العملاء / الشركات">
+                      {customers.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {warehouses.length > 0 && (
+                    <optgroup label="أصحاب المخازن / المشاون">
+                      {warehouses.map((w) => (
+                        <option key={w.id} value={w.id}>
+                          {w.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {suppliers.length > 0 && (
+                    <optgroup label="الموردين / المحاجر">
+                      {suppliers.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {companyParties.length === 0 &&
+                    data.parties.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                </>
+              )}
             </select>
             {quickPartyForm}
           </div>
@@ -857,6 +940,11 @@ export function Statement() {
           <option key={loc} value={loc} />
         ))}
       </datalist>
+      <datalist id="st-materials">
+        {data.materials.map((m) => (
+          <option key={m.id} value={m.name} />
+        ))}
+      </datalist>
 
       {/* Printable Statement Sheet */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-6 print-container">
@@ -874,12 +962,22 @@ export function Statement() {
             <div className="flex items-center gap-2 flex-wrap">
               <span
                 className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
-                  party.type === 'customer'
-                    ? 'bg-blue-100 text-brand-900'
-                    : 'bg-amber-100 text-amber-900'
+                  party.type === 'warehouse'
+                    ? 'bg-teal-100 text-teal-900'
+                    : party.type === 'customer'
+                      ? 'bg-blue-100 text-brand-900'
+                      : party.type === 'truck_owner'
+                        ? 'bg-indigo-100 text-indigo-900'
+                        : 'bg-amber-100 text-amber-900'
                 }`}
               >
-                {party.type === 'customer' ? 'عميل / شركة' : 'مورد / محجر'}
+                {party.type === 'warehouse'
+                  ? 'صاحب مخزن / مشونة'
+                  : party.type === 'customer'
+                    ? 'عميل / شركة'
+                    : party.type === 'truck_owner'
+                      ? 'صاحب عجل'
+                      : 'مورد / محجر'}
               </span>
               <h3 className="text-lg font-extrabold text-slate-900">{party.name}</h3>
             </div>
@@ -896,7 +994,7 @@ export function Statement() {
           <div className="space-y-5">
             {canWrite && party.type === 'supplier' && (
               <div className="no-print flex flex-wrap items-center gap-2 rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-xs">
-                <span className="font-bold text-amber-900">العميل المرتبط بالبون الجديد:</span>
+                <span className="font-bold text-amber-900">العميل / المخزن المرتبط بالبون الجديد:</span>
                 <select
                   value={tripDraft.customerIdForSupplier}
                   onChange={(e) =>
@@ -904,14 +1002,29 @@ export function Statement() {
                   }
                   className="border border-amber-300 rounded-lg px-2 py-1 text-xs font-semibold bg-white"
                 >
-                  {customers.length === 0 ? (
-                    <option value="">لا يوجد عميل مسجل — أضف عميلاً أولاً</option>
+                  {customerLikeParties.length === 0 ? (
+                    <option value="">لا يوجد عميل أو مخزن مسجل — أضفه أولاً</option>
                   ) : (
-                    customers.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))
+                    <>
+                      {customers.length > 0 && (
+                        <optgroup label="الشركات / العملاء">
+                          {customers.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.name}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                      {warehouses.length > 0 && (
+                        <optgroup label="أصحاب المخازن / المشاون">
+                          {warehouses.map((w) => (
+                            <option key={w.id} value={w.id}>
+                              {w.name}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                    </>
                   )}
                 </select>
               </div>
@@ -945,17 +1058,14 @@ export function Statement() {
                 <div className="grid grid-cols-2 gap-2">
                   <div>
                     <label className="block text-[10px] font-bold text-slate-600 mb-0.5">النوع *</label>
-                    <select
-                      value={tripDraft.materialId}
-                      onChange={(e) => setTripDraft({ ...tripDraft, materialId: e.target.value })}
+                    <input
+                      type="text"
+                      list="st-materials"
+                      value={tripDraft.materialName}
+                      onChange={(e) => setTripDraft({ ...tripDraft, materialName: e.target.value })}
+                      placeholder="اكتب النوع (رمل حرش / سن شامل...)"
                       className="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-xs bg-white font-semibold"
-                    >
-                      {data.materials.map((m) => (
-                        <option key={m.id} value={m.id}>
-                          {m.name}
-                        </option>
-                      ))}
-                    </select>
+                    />
                   </div>
                   <div>
                     <label className="block text-[10px] font-bold text-slate-600 mb-0.5">التاريخ *</label>
@@ -969,7 +1079,7 @@ export function Statement() {
                 </div>
 
                 <div className="grid grid-cols-2 gap-2">
-                  <div>
+                  <div className="col-span-2">
                     <label className="block text-[10px] font-bold text-slate-600 mb-0.5">الموقع *</label>
                     <input
                       type="text"
@@ -980,14 +1090,16 @@ export function Statement() {
                       className="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-xs bg-white"
                     />
                   </div>
-                  <div>
-                    <label className="block text-[10px] font-bold text-slate-600 mb-0.5">السيارة</label>
+                  <div className="col-span-2">
+                    <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
+                      السيارة (اختيار سريع أو اكتب رقم جديد تحت)
+                    </label>
                     <select
                       value={tripDraft.truckId}
                       onChange={(e) => handlePickTruck(e.target.value)}
                       className="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-xs bg-white"
                     >
-                      <option value="">— اختر —</option>
+                      <option value="">— سيارة مسجلة (أو اكتب رقم جديد تحت) —</option>
                       {data.trucks.map((tr) => (
                         <option key={tr.id} value={tr.id}>
                           {tr.plate}
@@ -995,6 +1107,30 @@ export function Statement() {
                         </option>
                       ))}
                     </select>
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-600 mb-0.5">بابور</label>
+                    <input
+                      type="text"
+                      value={tripDraft.tractorPlate}
+                      onChange={(e) =>
+                        setTripDraft({ ...tripDraft, truckId: '', tractorPlate: e.target.value })
+                      }
+                      placeholder="رقم البابور"
+                      className="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-xs bg-white text-center tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-600 mb-0.5">مقطورة</label>
+                    <input
+                      type="text"
+                      value={tripDraft.trailerPlate}
+                      onChange={(e) =>
+                        setTripDraft({ ...tripDraft, truckId: '', trailerPlate: e.target.value })
+                      }
+                      placeholder="رقم المقطورة"
+                      className="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-xs bg-white text-center tabular-nums"
+                    />
                   </div>
                 </div>
 
@@ -1343,18 +1479,17 @@ export function Statement() {
                       <td className="p-1 border border-slate-200 text-center text-[10px] font-extrabold text-brand-900">
                         {tripDraft.id ? 'تعديل' : 'جديد'}
                       </td>
-                      <td className="p-1 border border-slate-200 min-w-[95px]">
-                        <select
-                          value={tripDraft.materialId}
-                          onChange={(e) => setTripDraft({ ...tripDraft, materialId: e.target.value })}
-                          className="w-full border border-slate-300 rounded px-1.5 py-1 text-xs bg-white"
-                        >
-                          {data.materials.map((m) => (
-                            <option key={m.id} value={m.id}>
-                              {m.name}
-                            </option>
-                          ))}
-                        </select>
+                      <td className="p-1 border border-slate-200 min-w-[115px]">
+                        <input
+                          type="text"
+                          list="st-materials"
+                          value={tripDraft.materialName}
+                          onChange={(e) =>
+                            setTripDraft({ ...tripDraft, materialName: e.target.value })
+                          }
+                          placeholder="اكتب النوع (رمل حرش / سن شامل...)"
+                          className="w-full border border-slate-300 rounded px-1.5 py-1 text-xs bg-white font-semibold"
+                        />
                       </td>
                       <td className="p-1 border border-slate-200 min-w-[115px]">
                         <input
@@ -1377,13 +1512,13 @@ export function Statement() {
                           className="w-full border border-slate-300 rounded px-1.5 py-1 text-xs bg-white"
                         />
                       </td>
-                      <td colSpan={2} className="p-1 border border-slate-200 min-w-[130px]">
+                      <td className="p-1 border border-slate-200 min-w-[100px]">
                         <select
                           value={tripDraft.truckId}
                           onChange={(e) => handlePickTruck(e.target.value)}
-                          className="w-full border border-slate-300 rounded px-1.5 py-1 text-xs bg-white"
+                          className="w-full text-[11px] border border-slate-200 rounded px-1 py-0.5 mb-1 bg-slate-50"
                         >
-                          <option value="">اختر السيارة</option>
+                          <option value="">مسجل (أو اكتب)</option>
                           {data.trucks.map((tr) => (
                             <option key={tr.id} value={tr.id}>
                               {tr.plate}
@@ -1391,6 +1526,34 @@ export function Statement() {
                             </option>
                           ))}
                         </select>
+                        <input
+                          type="text"
+                          value={tripDraft.tractorPlate}
+                          onChange={(e) =>
+                            setTripDraft({
+                              ...tripDraft,
+                              truckId: '',
+                              tractorPlate: e.target.value,
+                            })
+                          }
+                          placeholder="بابور"
+                          className="w-full border border-slate-300 rounded px-1.5 py-1 text-xs text-center tabular-nums bg-white"
+                        />
+                      </td>
+                      <td className="p-1 border border-slate-200 min-w-[78px]">
+                        <input
+                          type="text"
+                          value={tripDraft.trailerPlate}
+                          onChange={(e) =>
+                            setTripDraft({
+                              ...tripDraft,
+                              truckId: '',
+                              trailerPlate: e.target.value,
+                            })
+                          }
+                          placeholder="مقطورة"
+                          className="w-full border border-slate-300 rounded px-1.5 py-1 text-xs text-center tabular-nums bg-white"
+                        />
                       </td>
                       <td className="p-1 border border-slate-200 min-w-[80px]">
                         <input

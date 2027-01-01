@@ -37,6 +37,22 @@ export function Payments() {
   const [deleteTarget, setDeleteTarget] = useState<Payment | null>(null)
 
   const partyMap = useMemo(() => new Map(data.parties.map((p) => [p.id, p])), [data.parties])
+  const truckOwners = useMemo(
+    () => data.parties.filter((p) => p.type === 'truck_owner'),
+    [data.parties],
+  )
+  const customers = useMemo(
+    () => data.parties.filter((p) => p.type === 'customer'),
+    [data.parties],
+  )
+  const warehouses = useMemo(
+    () => data.parties.filter((p) => p.type === 'warehouse'),
+    [data.parties],
+  )
+  const suppliers = useMemo(
+    () => data.parties.filter((p) => p.type === 'supplier'),
+    [data.parties],
+  )
 
   const filtered = useMemo(() => {
     return data.payments
@@ -146,11 +162,42 @@ export function Payments() {
               className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm bg-white focus:ring-2 focus:ring-brand-500 focus:outline-none"
             >
               <option value="">الكل</option>
-              {data.parties.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
+              {truckOwners.length > 0 && (
+                <optgroup label="أصحاب العجل">
+                  {truckOwners.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              {customers.length > 0 && (
+                <optgroup label="الشركات / العملاء">
+                  {customers.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              {warehouses.length > 0 && (
+                <optgroup label="أصحاب المخازن">
+                  {warehouses.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              {suppliers.length > 0 && (
+                <optgroup label="الموردين والمحاجر">
+                  {suppliers.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
             </select>
           </div>
           <div>
@@ -238,9 +285,11 @@ export function Payments() {
             const typeLabel =
               party?.type === 'truck_owner'
                 ? 'صاحب عجل'
-                : party?.type === 'customer'
-                  ? 'عميل'
-                  : 'مورد'
+                : party?.type === 'warehouse'
+                  ? 'صاحب مخزن'
+                  : party?.type === 'customer'
+                    ? 'عميل'
+                    : 'مورد'
             const meta = KIND_META[p.kind]
             return (
               <div
@@ -330,9 +379,11 @@ export function Payments() {
                   const typeLabel =
                     party?.type === 'truck_owner'
                       ? 'صاحب عجل'
-                      : party?.type === 'customer'
-                        ? 'عميل'
-                        : 'مورد'
+                      : party?.type === 'warehouse'
+                        ? 'صاحب مخزن'
+                        : party?.type === 'customer'
+                          ? 'عميل'
+                          : 'مورد'
                   const meta = KIND_META[p.kind]
                   return (
                     <tr key={p.id} className="hover:bg-slate-50">
@@ -432,11 +483,42 @@ export function Payments() {
                 className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white focus:ring-2 focus:ring-brand-500 focus:outline-none"
               >
                 <option value="">اختر الجهة</option>
-                {data.parties.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
+                {truckOwners.length > 0 && (
+                  <optgroup label="أصحاب العجل">
+                    {truckOwners.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {customers.length > 0 && (
+                  <optgroup label="الشركات / العملاء">
+                    {customers.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {warehouses.length > 0 && (
+                  <optgroup label="أصحاب المخازن">
+                    {warehouses.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {suppliers.length > 0 && (
+                  <optgroup label="الموردين والمحاجر">
+                    {suppliers.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
               </select>
             </div>
 

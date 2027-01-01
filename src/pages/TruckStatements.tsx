@@ -93,12 +93,27 @@ function formatStatementNo(n?: number): string {
 
 export function TruckStatements() {
   const { profile } = useAuth()
-  const { data, upsertParty, saveTruckStatement, deleteTruckStatement } = useStore()
+  const {
+    data,
+    upsertParty,
+    ensureTruckByPlate,
+    ensureMaterialByName,
+    saveTruckStatement,
+    deleteTruckStatement,
+  } = useStore()
   const canWrite = profile?.role !== 'viewer'
   const [searchParams, setSearchParams] = useSearchParams()
 
   const truckOwners = useMemo(
     () => data.parties.filter((p) => p.type === 'truck_owner'),
+    [data.parties],
+  )
+  const customers = useMemo(
+    () => data.parties.filter((p) => p.type === 'customer'),
+    [data.parties],
+  )
+  const warehouses = useMemo(
+    () => data.parties.filter((p) => p.type === 'warehouse'),
     [data.parties],
   )
   const suppliers = useMemo(
@@ -575,6 +590,25 @@ export function TruckStatements() {
         rows: validRows,
         custodies: parsedCustodies.filter((c) => c.amount > 0),
       })
+      // Non-blocking auto-register of newly typed trucks & materials for future autocomplete
+      const seenPlates = new Set(
+        data.trucks.map((t) => `${t.plate.trim()}|${(t.trailerPlate ?? '').trim()}`),
+      )
+      const seenMaterials = new Set(
+        data.materials.map((m) => m.name.trim().replace(/\s+/g, ' ')),
+      )
+      for (const r of validRows) {
+        const plateKey = `${r.tractorPlate.trim()}|${(r.trailerPlate ?? '').trim()}`
+        if (r.tractorPlate.trim() && !seenPlates.has(plateKey)) {
+          seenPlates.add(plateKey)
+          void ensureTruckByPlate(r.tractorPlate, r.trailerPlate, r.cubic, editor.partyId).catch(() => {})
+        }
+        const matKey = r.materialName.trim().replace(/\s+/g, ' ')
+        if (matKey && !seenMaterials.has(matKey)) {
+          seenMaterials.add(matKey)
+          void ensureMaterialByName(matKey).catch(() => {})
+        }
+      }
       const noLabel = formatStatementNo(saved.statementNo)
       if (afterAction === 'next') {
         openNewStatement('', true)
@@ -761,15 +795,33 @@ export function TruckStatements() {
                   ))}
                 </optgroup>
               )}
-              <optgroup label="جهات أخرى">
-                {data.parties
-                  .filter((p) => p.type !== 'truck_owner')
-                  .map((p) => (
+              {customers.length > 0 && (
+                <optgroup label="الشركات / العملاء">
+                  {customers.map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.name}
                     </option>
                   ))}
-              </optgroup>
+                </optgroup>
+              )}
+              {warehouses.length > 0 && (
+                <optgroup label="أصحاب المخازن (المشاون)">
+                  {warehouses.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              {suppliers.length > 0 && (
+                <optgroup label="الموردين والمحاجر">
+                  {suppliers.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
             </select>
           </div>
           <div className="text-xs sm:text-sm px-2">
@@ -1089,15 +1141,33 @@ export function TruckStatements() {
                     ))}
                   </optgroup>
                 )}
-                <optgroup label="شركات وموردين">
-                  {data.parties
-                    .filter((p) => p.type !== 'truck_owner')
-                    .map((p) => (
+                {customers.length > 0 && (
+                  <optgroup label="الشركات / العملاء">
+                    {customers.map((p) => (
                       <option key={p.id} value={p.id}>
                         {p.name}
                       </option>
                     ))}
-                </optgroup>
+                  </optgroup>
+                )}
+                {warehouses.length > 0 && (
+                  <optgroup label="أصحاب المخازن (المشاون)">
+                    {warehouses.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {suppliers.length > 0 && (
+                  <optgroup label="الموردين والمحاجر">
+                    {suppliers.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
               </select>
 
               {showQuickOwner && (
@@ -1375,14 +1445,14 @@ export function TruckStatements() {
 
                 <div>
                   <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                    اختيار سريع للسيارة
+                    اختيار سريع (اختياري) — أو اكتب رقم أي سيارة جديدة تحت
                   </label>
                   <select
                     value={r.truckId}
                     onChange={(e) => handlePickTruck(r.id, e.target.value)}
                     className="w-full border border-slate-300 rounded-lg px-2.5 py-2 text-xs bg-white"
                   >
-                    <option value="">— اختر سيارة لملء البيانات تلقائياً —</option>
+                    <option value="">— سيارة مسجلة (أو اكتب رقم جديد تحت) —</option>
                     {data.trucks.map((tr) => (
                       <option key={tr.id} value={tr.id}>
                         {tr.plate}
@@ -1398,7 +1468,7 @@ export function TruckStatements() {
                     <input
                       type="text"
                       value={r.tractorPlate}
-                      onChange={(e) => updateRow(r.id, { tractorPlate: e.target.value })}
+                      onChange={(e) => updateRow(r.id, { truckId: '', tractorPlate: e.target.value })}
                       placeholder="بابور"
                       className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm text-center tabular-nums bg-white"
                     />
@@ -1408,7 +1478,7 @@ export function TruckStatements() {
                     <input
                       type="text"
                       value={r.trailerPlate}
-                      onChange={(e) => updateRow(r.id, { trailerPlate: e.target.value })}
+                      onChange={(e) => updateRow(r.id, { truckId: '', trailerPlate: e.target.value })}
                       placeholder="مقطورة"
                       className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm text-center tabular-nums bg-white"
                     />
@@ -1473,7 +1543,7 @@ export function TruckStatements() {
                       list="ts-materials"
                       value={r.materialName}
                       onChange={(e) => updateRow(r.id, { materialName: e.target.value })}
-                      placeholder="طبقة/رمل..."
+                      placeholder="اكتب النوع (رمل حرش / سن شامل...)"
                       className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm text-center bg-white"
                     />
                   </div>
@@ -1694,7 +1764,7 @@ export function TruckStatements() {
                         onChange={(e) => handlePickTruck(r.id, e.target.value)}
                         className="w-full text-[11px] border border-slate-200 rounded px-1 py-0.5 mb-1 bg-slate-50"
                       >
-                        <option value="">اختيار سريع</option>
+                        <option value="">مسجل (أو اكتب)</option>
                         {data.trucks.map((tr) => (
                           <option key={tr.id} value={tr.id}>
                             {tr.plate}
@@ -1705,7 +1775,7 @@ export function TruckStatements() {
                       <input
                         type="text"
                         value={r.tractorPlate}
-                        onChange={(e) => updateRow(r.id, { tractorPlate: e.target.value })}
+                        onChange={(e) => updateRow(r.id, { truckId: '', tractorPlate: e.target.value })}
                         placeholder="بابور"
                         className="w-full border border-slate-300 rounded px-1.5 py-1 text-xs text-center tabular-nums"
                       />
@@ -1714,7 +1784,7 @@ export function TruckStatements() {
                       <input
                         type="text"
                         value={r.trailerPlate}
-                        onChange={(e) => updateRow(r.id, { trailerPlate: e.target.value })}
+                        onChange={(e) => updateRow(r.id, { truckId: '', trailerPlate: e.target.value })}
                         placeholder="مقطورة"
                         className="w-full border border-slate-300 rounded px-1.5 py-1 text-xs text-center tabular-nums"
                       />
@@ -1773,7 +1843,7 @@ export function TruckStatements() {
                         list="ts-materials"
                         value={r.materialName}
                         onChange={(e) => updateRow(r.id, { materialName: e.target.value })}
-                        placeholder="طبقة/رمل..."
+                        placeholder="اكتب النوع (رمل حرش / سن شامل...)"
                         className="w-full border border-slate-300 rounded px-1.5 py-1 text-xs text-center"
                       />
                     </td>

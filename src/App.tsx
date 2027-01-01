@@ -31,7 +31,8 @@ function AppShell() {
         <Route path="/dashboard" element={<Dashboard />} />
         <Route path="/trips" element={<Trips />} />
         <Route path="/parties" element={<Parties />} />
-        <Route path="/statement" element={<Statement />} />
+        <Route path="/statement" element={<Statement key="companies" mode="companies" />} />
+        <Route path="/warehouses" element={<Statement key="warehouses" mode="warehouses" />} />
         <Route path="/payments" element={<Payments />} />
         <Route path="/crushers" element={<Crushers />} />
         <Route path="/settings" element={<Settings />} />

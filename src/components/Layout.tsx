@@ -14,6 +14,7 @@ import {
   Settings,
   Truck,
   Users,
+  Warehouse,
   X,
 } from 'lucide-react'
 import { AlBadrLogo } from './AlBadrLogo'
@@ -32,6 +33,7 @@ const QUICK_ITEMS: NavItem[] = [
   { to: '/crushers', label: 'الكسّارات', icon: Mountain },
   { to: '/trips', label: 'النقلات', icon: ClipboardList },
   { to: '/statement', label: 'كشف الحساب', icon: FileSpreadsheet },
+  { to: '/warehouses', label: 'المخازن', icon: Warehouse },
   { to: '/parties', label: 'الجهات', icon: Users },
   { to: '/payments', label: 'الدفعات', icon: CreditCard },
   { to: '/dashboard', label: 'التقارير', icon: BarChart3 },

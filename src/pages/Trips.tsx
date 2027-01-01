@@ -20,7 +20,9 @@ interface TripFormState {
   customerId: string
   supplierId: string
   truckId: string
-  materialId: string
+  tractorPlate: string
+  trailerPlate: string
+  materialName: string
   location: string
   voucherNo: string
   cubic: string
@@ -31,10 +33,18 @@ interface TripFormState {
 }
 
 export function Trips() {
-  const { data, upsertTrip, deleteTrip } = useStore()
+  const { data, upsertTrip, deleteTrip, ensureMaterialByName, ensureTruckByPlate } = useStore()
 
-  const customers = useMemo(
+  const pureCustomers = useMemo(
     () => data.parties.filter((p) => p.type === 'customer'),
+    [data.parties],
+  )
+  const warehouses = useMemo(
+    () => data.parties.filter((p) => p.type === 'warehouse'),
+    [data.parties],
+  )
+  const customers = useMemo(
+    () => data.parties.filter((p) => p.type === 'customer' || p.type === 'warehouse'),
     [data.parties],
   )
   const suppliers = useMemo(
@@ -105,23 +115,25 @@ export function Trips() {
 
   const openNewModal = () => {
     const defaultCustomer = customers[0]?.id ?? ''
-    const defaultMaterial = data.materials[0]?.id ?? ''
+    const defaultMaterial = data.materials[0]
     const defaultTruck = data.trucks[0]
     const defaultSupplier = defaultTruck?.supplierId ?? suppliers[0]?.id ?? ''
     const lastSale = defaultCustomer && defaultMaterial
-      ? getLastSalePrice(data.trips, defaultCustomer, defaultMaterial)
+      ? getLastSalePrice(data.trips, defaultCustomer, defaultMaterial.id)
       : undefined
     const lastPurchase = defaultSupplier && defaultMaterial
-      ? getLastPurchasePrice(data.trips, defaultSupplier, defaultMaterial)
+      ? getLastPurchasePrice(data.trips, defaultSupplier, defaultMaterial.id)
       : undefined
-    const latestDate = data.trips.map((t) => t.date).sort().slice(-1)[0] ?? '2026-12-28'
+    const latestDate = data.trips.map((t) => t.date).sort().slice(-1)[0] ?? new Date().toISOString().slice(0, 10)
 
     setForm({
       date: latestDate,
       customerId: defaultCustomer,
       supplierId: defaultSupplier,
       truckId: defaultTruck?.id ?? '',
-      materialId: defaultMaterial,
+      tractorPlate: defaultTruck?.plate ?? '',
+      trailerPlate: defaultTruck?.trailerPlate ?? '',
+      materialName: defaultMaterial?.name ?? '',
       location: locations[0] ?? '',
       voucherNo: '',
       cubic: defaultTruck ? String(defaultTruck.capacityM3) : '',
@@ -134,13 +146,16 @@ export function Trips() {
   }
 
   const openEditModal = (trip: Trip) => {
+    const tr = truckMap.get(trip.truckId)
     setForm({
       id: trip.id,
       date: trip.date,
       customerId: trip.customerId,
       supplierId: trip.supplierId ?? '',
       truckId: trip.truckId,
-      materialId: trip.materialId,
+      tractorPlate: tr?.plate ?? '',
+      trailerPlate: tr?.trailerPlate ?? '',
+      materialName: materialMap.get(trip.materialId) ?? '',
       location: trip.location,
       voucherNo: trip.voucherNo,
       cubic: String(trip.cubic),
@@ -152,17 +167,26 @@ export function Trips() {
     setModalOpen(true)
   }
 
+  const findMaterialIdByName = (name: string): string | undefined => {
+    const normalized = name.trim().replace(/\s+/g, ' ')
+    if (!normalized) return undefined
+    return data.materials.find((m) => m.name.trim().replace(/\s+/g, ' ') === normalized)?.id
+  }
+
   const handleTruckChange = (nextTruckId: string) => {
     if (!form) return
     const tr = truckMap.get(nextTruckId)
     const nextSupplierId = tr?.supplierId ?? form.supplierId
+    const matId = findMaterialIdByName(form.materialName)
     const lastPurchase =
-      nextSupplierId && form.materialId
-        ? getLastPurchasePrice(data.trips, nextSupplierId, form.materialId)
+      nextSupplierId && matId
+        ? getLastPurchasePrice(data.trips, nextSupplierId, matId)
         : undefined
     setForm({
       ...form,
       truckId: nextTruckId,
+      tractorPlate: tr ? tr.plate : '',
+      trailerPlate: tr ? (tr.trailerPlate ?? '') : '',
       cubic: tr ? String(tr.capacityM3) : form.cubic,
       supplierId: nextSupplierId,
       purchasePrice: lastPurchase !== undefined ? String(lastPurchase) : form.purchasePrice,
@@ -171,9 +195,10 @@ export function Trips() {
 
   const handleCustomerChange = (nextCustomerId: string) => {
     if (!form) return
+    const matId = findMaterialIdByName(form.materialName)
     const lastSale =
-      nextCustomerId && form.materialId
-        ? getLastSalePrice(data.trips, nextCustomerId, form.materialId)
+      nextCustomerId && matId
+        ? getLastSalePrice(data.trips, nextCustomerId, matId)
         : undefined
     setForm({
       ...form,
@@ -184,9 +209,10 @@ export function Trips() {
 
   const handleSupplierChange = (nextSupplierId: string) => {
     if (!form) return
+    const matId = findMaterialIdByName(form.materialName)
     const lastPurchase =
-      nextSupplierId && form.materialId
-        ? getLastPurchasePrice(data.trips, nextSupplierId, form.materialId)
+      nextSupplierId && matId
+        ? getLastPurchasePrice(data.trips, nextSupplierId, matId)
         : undefined
     setForm({
       ...form,
@@ -195,19 +221,20 @@ export function Trips() {
     })
   }
 
-  const handleMaterialChange = (nextMaterialId: string) => {
+  const handleMaterialNameChange = (nextMaterialName: string) => {
     if (!form) return
+    const matId = findMaterialIdByName(nextMaterialName)
     const lastSale =
-      form.customerId && nextMaterialId
-        ? getLastSalePrice(data.trips, form.customerId, nextMaterialId)
+      form.customerId && matId
+        ? getLastSalePrice(data.trips, form.customerId, matId)
         : undefined
     const lastPurchase =
-      form.supplierId && nextMaterialId
-        ? getLastPurchasePrice(data.trips, form.supplierId, nextMaterialId)
+      form.supplierId && matId
+        ? getLastPurchasePrice(data.trips, form.supplierId, matId)
         : undefined
     setForm({
       ...form,
-      materialId: nextMaterialId,
+      materialName: nextMaterialName,
       salePrice: lastSale !== undefined ? String(lastSale) : form.salePrice,
       purchasePrice: lastPurchase !== undefined ? String(lastPurchase) : form.purchasePrice,
     })
@@ -216,22 +243,31 @@ export function Trips() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!form) return
-    const trip: Trip = {
-      id: form.id ?? makeId(),
-      date: form.date,
-      customerId: form.customerId,
-      supplierId: form.supplierId || undefined,
-      truckId: form.truckId,
-      materialId: form.materialId,
-      location: form.location.trim(),
-      voucherNo: form.voucherNo.trim(),
-      cubic: Number(form.cubic) || 0,
-      discount: Number(form.discount) || 0,
-      salePrice: Number(form.salePrice) || 0,
-      purchasePrice: Number(form.purchasePrice) || 0,
-      notes: form.notes.trim() || undefined,
-    }
     try {
+      const savedMat = await ensureMaterialByName(form.materialName)
+      const resolvedTruck = form.tractorPlate.trim()
+        ? await ensureTruckByPlate(
+            form.tractorPlate,
+            form.trailerPlate,
+            Number(form.cubic) || 0,
+            form.supplierId || undefined,
+          )
+        : null
+      const trip: Trip = {
+        id: form.id ?? makeId(),
+        date: form.date,
+        customerId: form.customerId,
+        supplierId: form.supplierId || undefined,
+        truckId: resolvedTruck?.id ?? '',
+        materialId: savedMat.id,
+        location: form.location.trim(),
+        voucherNo: form.voucherNo.trim(),
+        cubic: Number(form.cubic) || 0,
+        discount: Number(form.discount) || 0,
+        salePrice: Number(form.salePrice) || 0,
+        purchasePrice: Number(form.purchasePrice) || 0,
+        notes: form.notes.trim() || undefined,
+      }
       await upsertTrip(trip)
       setModalOpen(false)
       setForm(null)
@@ -358,18 +394,31 @@ export function Trips() {
             />
           </div>
           <div>
-            <label className="block text-[11px] font-bold text-slate-500 mb-1">العميل</label>
+            <label className="block text-[11px] font-bold text-slate-500 mb-1">العميل / المخزن</label>
             <select
               value={customerId}
               onChange={(e) => setCustomerId(e.target.value)}
               className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm bg-white focus:ring-2 focus:ring-brand-500 focus:outline-none"
             >
               <option value="">الكل</option>
-              {customers.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
+              {pureCustomers.length > 0 && (
+                <optgroup label="الشركات / العملاء">
+                  {pureCustomers.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              {warehouses.length > 0 && (
+                <optgroup label="أصحاب المخازن / المشاون">
+                  {warehouses.map((w) => (
+                    <option key={w.id} value={w.id}>
+                      {w.name}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
             </select>
           </div>
           <div>
@@ -725,31 +774,45 @@ export function Trips() {
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">العميل *</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">العميل / المخزن *</label>
                 <select
                   required
                   value={form.customerId}
                   onChange={(e) => handleCustomerChange(e.target.value)}
                   className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white focus:ring-2 focus:ring-brand-500 focus:outline-none"
                 >
-                  <option value="">اختر العميل</option>
-                  {customers.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
+                  <option value="">اختر العميل أو المخزن</option>
+                  {pureCustomers.length > 0 && (
+                    <optgroup label="الشركات / العملاء">
+                      {pureCustomers.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {warehouses.length > 0 && (
+                    <optgroup label="أصحاب المخازن / المشاون">
+                      {warehouses.map((w) => (
+                        <option key={w.id} value={w.id}>
+                          {w.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
                 </select>
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">السيارة *</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  اختيار سيارة مسجلة (اختياري)
+                </label>
                 <select
-                  required
                   value={form.truckId}
                   onChange={(e) => handleTruckChange(e.target.value)}
                   className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white focus:ring-2 focus:ring-brand-500 focus:outline-none"
                 >
-                  <option value="">اختر السيارة</option>
+                  <option value="">— سيارة مسجلة (اختياري — أو اكتب رقم جديد تحت) —</option>
                   {data.trucks.map((tr) => (
                     <option key={tr.id} value={tr.id}>
                       {tr.trailerPlate ? `${tr.plate}/${tr.trailerPlate}` : tr.plate} —{' '}
@@ -757,6 +820,28 @@ export function Trips() {
                     </option>
                   ))}
                 </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">بابور</label>
+                <input
+                  type="text"
+                  value={form.tractorPlate}
+                  onChange={(e) => setForm({ ...form, truckId: '', tractorPlate: e.target.value })}
+                  placeholder="رقم البابور (مثال: 6624)"
+                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm text-center tabular-nums focus:ring-2 focus:ring-brand-500 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">مقطورة</label>
+                <input
+                  type="text"
+                  value={form.trailerPlate}
+                  onChange={(e) => setForm({ ...form, truckId: '', trailerPlate: e.target.value })}
+                  placeholder="رقم المقطورة (اختياري)"
+                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm text-center tabular-nums focus:ring-2 focus:ring-brand-500 focus:outline-none"
+                />
               </div>
 
               <div>
@@ -781,19 +866,20 @@ export function Trips() {
                 <label className="block text-xs font-bold text-slate-700 mb-1">
                   نوع الخامة *
                 </label>
-                <select
+                <input
+                  type="text"
                   required
-                  value={form.materialId}
-                  onChange={(e) => handleMaterialChange(e.target.value)}
+                  list="trips-materials"
+                  value={form.materialName}
+                  onChange={(e) => handleMaterialNameChange(e.target.value)}
+                  placeholder="اكتب النوع أو اختر من القائمة (رمل حرش / سن شامل...)"
                   className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white focus:ring-2 focus:ring-brand-500 focus:outline-none"
-                >
-                  <option value="">اختر النوع</option>
+                />
+                <datalist id="trips-materials">
                   {data.materials.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name} ({m.unit})
-                    </option>
+                    <option key={m.id} value={m.name} />
                   ))}
-                </select>
+                </datalist>
               </div>
 
               <div className="sm:col-span-2">

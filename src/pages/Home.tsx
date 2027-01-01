@@ -14,6 +14,7 @@ import {
   SettingsAppIcon,
   StatementAppIcon,
   TripsAppIcon,
+  WarehousesAppIcon,
 } from '../components/AppIcons'
 
 export function Home() {
@@ -39,6 +40,10 @@ export function Home() {
     () => data.parties.filter((p) => p.type === 'customer'),
     [data.parties],
   )
+  const warehouses = useMemo(
+    () => data.parties.filter((p) => p.type === 'warehouse'),
+    [data.parties],
+  )
   const suppliers = useMemo(
     () => data.parties.filter((p) => p.type === 'supplier'),
     [data.parties],
@@ -49,8 +54,12 @@ export function Home() {
   )
 
   const totalCustomersDue = useMemo(
-    () => customers.reduce((sum, p) => sum + calcPartyBalance(p, data.trips, data.payments), 0),
-    [customers, data.trips, data.payments],
+    () =>
+      [...customers, ...warehouses].reduce(
+        (sum, p) => sum + calcPartyBalance(p, data.trips, data.payments),
+        0,
+      ),
+    [customers, warehouses, data.trips, data.payments],
   )
 
   const totalTruckOwnersDue = useMemo(
@@ -173,8 +182,8 @@ export function Home() {
                 </span>
               </div>
               <p className="text-xs sm:text-sm text-blue-100/85 mt-1">
-                {truckOwners.length} أصحاب عجل • {customers.length} شركات عملاء • {suppliers.length}{' '}
-                موردين ومحاجر
+                {truckOwners.length} أصحاب عجل • {customers.length} شركات • {warehouses.length}{' '}
+                مخازن • {suppliers.length} كسّارات ومحاجر
               </p>
             </div>
 
@@ -310,31 +319,58 @@ export function Home() {
         </div>
       </section>
 
-      {/* Featured Crushers & Quarries Bar (Shortage / Theft Reconciliation) */}
-      <Link
-        to="/crushers"
-        className="group flex items-center justify-between gap-4 rounded-2xl bg-gradient-to-l from-emerald-50 via-teal-50/60 to-white border border-emerald-200 p-4 shadow-sm hover:shadow-md hover:border-emerald-300 transition-all"
-      >
-        <div className="flex items-center gap-3.5 min-w-0">
-          <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-emerald-600 via-teal-700 to-emerald-900 shadow-md flex items-center justify-center shrink-0">
-            <CrushersAppIcon className="w-7 h-7" />
-          </div>
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <h4 className="text-sm sm:text-base font-extrabold text-emerald-950 group-hover:text-emerald-800">
-                الكسّارات والمحاجر
-              </h4>
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-200">
-                مطابقة وكشف المسلبات
-              </span>
+      {/* Balanced 2-Column Featured Row: Crushers & Quarries + Warehouses (المشاون) */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+        <Link
+          to="/crushers"
+          className="group flex items-center justify-between gap-4 rounded-2xl bg-gradient-to-l from-emerald-50 via-teal-50/60 to-white border border-emerald-200 p-4 shadow-sm hover:shadow-md hover:border-emerald-300 transition-all"
+        >
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-emerald-600 via-teal-700 to-emerald-900 shadow-md flex items-center justify-center shrink-0">
+              <CrushersAppIcon className="w-7 h-7" />
             </div>
-            <p className="text-xs text-slate-600 truncate">
-              {data.crusherStatements.length} كشف محفوظ • كشف الكسّارة الأخضر ومطابقة كل عربية لكشف العجز
-            </p>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h4 className="text-sm sm:text-base font-extrabold text-emerald-950 group-hover:text-emerald-800">
+                  الكسّارات والمحاجر
+                </h4>
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-200">
+                  مطابقة وكشف المسلبات
+                </span>
+              </div>
+              <p className="text-xs text-slate-600 truncate">
+                {data.crusherStatements.length} كشف محفوظ • كشف الكسّارة الأخضر ومطابقة كل عربية لكشف العجز
+              </p>
+            </div>
           </div>
-        </div>
-        <ChevronLeft className="w-5 h-5 text-emerald-600 group-hover:-translate-x-1 transition-all shrink-0" />
-      </Link>
+          <ChevronLeft className="w-5 h-5 text-emerald-600 group-hover:-translate-x-1 transition-all shrink-0" />
+        </Link>
+
+        <Link
+          to="/warehouses"
+          className="group flex items-center justify-between gap-4 rounded-2xl bg-gradient-to-l from-teal-50 via-cyan-50/60 to-white border border-teal-200 p-4 shadow-sm hover:shadow-md hover:border-teal-300 transition-all"
+        >
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-teal-600 via-cyan-700 to-teal-900 shadow-md flex items-center justify-center shrink-0">
+              <WarehousesAppIcon className="w-7 h-7" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h4 className="text-sm sm:text-base font-extrabold text-teal-950 group-hover:text-teal-800">
+                  أصحاب المخازن (المشاون)
+                </h4>
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-teal-100 text-teal-900 border border-teal-200">
+                  {warehouses.length} مخزن
+                </span>
+              </div>
+              <p className="text-xs text-slate-600 truncate">
+                كشف حساب مخصص للمخازن والمشاون مع إدخال سريع للبونات والدفعات
+              </p>
+            </div>
+          </div>
+          <ChevronLeft className="w-5 h-5 text-teal-600 group-hover:-translate-x-1 transition-all shrink-0" />
+        </Link>
+      </div>
 
       {/* Bottom Utility Bars: Settings (+ Admin Database Management) */}
       <div className={isAdmin ? 'grid grid-cols-1 md:grid-cols-2 gap-3.5' : ''}>

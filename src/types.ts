@@ -1,4 +1,4 @@
-export type PartyType = 'customer' | 'supplier' | 'truck_owner'
+export type PartyType = 'customer' | 'supplier' | 'truck_owner' | 'warehouse'
 
 export interface Party {
   id: string

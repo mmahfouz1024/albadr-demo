@@ -90,6 +90,8 @@ export function Crushers() {
   const {
     data,
     upsertParty,
+    ensureTruckByPlate,
+    ensureMaterialByName,
     saveCrusherStatement,
     deleteCrusherStatement,
   } = useStore()
@@ -584,6 +586,25 @@ export function Crushers() {
         notes: editor.notes.trim() || undefined,
         rows: validRows,
       })
+      // Non-blocking auto-register of newly typed trucks & materials for future autocomplete
+      const seenPlates = new Set(
+        data.trucks.map((t) => `${t.plate.trim()}|${(t.trailerPlate ?? '').trim()}`),
+      )
+      const seenMaterials = new Set(
+        data.materials.map((m) => m.name.trim().replace(/\s+/g, ' ')),
+      )
+      for (const r of validRows) {
+        const plateKey = `${r.tractorPlate.trim()}|${(r.trailerPlate ?? '').trim()}`
+        if (r.tractorPlate.trim() && !seenPlates.has(plateKey)) {
+          seenPlates.add(plateKey)
+          void ensureTruckByPlate(r.tractorPlate, r.trailerPlate, r.cubic).catch(() => {})
+        }
+        const matKey = r.materialName.trim().replace(/\s+/g, ' ')
+        if (matKey && !seenMaterials.has(matKey)) {
+          seenMaterials.add(matKey)
+          void ensureMaterialByName(matKey).catch(() => {})
+        }
+      }
       if (afterAction === 'print') pendingPrintRef.current = true
       openExistingStatement(saved, 'view')
       setFeedback({
@@ -1363,7 +1384,7 @@ export function Crushers() {
                         onChange={(e) => handlePickTruck(r.id, e.target.value)}
                         className="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-xs bg-white"
                       >
-                        <option value="">— اختيار سريع للسيارة —</option>
+                        <option value="">— سيارة مسجلة (أو اكتب تحت) —</option>
                         {data.trucks.map((tr) => (
                           <option key={tr.id} value={tr.id}>
                             {tr.plate}
@@ -1375,14 +1396,14 @@ export function Crushers() {
                         <input
                           type="text"
                           value={r.tractorPlate}
-                          onChange={(e) => updateRow(r.id, { tractorPlate: e.target.value })}
+                          onChange={(e) => updateRow(r.id, { truckId: '', tractorPlate: e.target.value })}
                           placeholder="بابور"
                           className="border border-slate-300 rounded-lg px-2 py-1.5 text-xs text-center tabular-nums bg-white"
                         />
                         <input
                           type="text"
                           value={r.trailerPlate}
-                          onChange={(e) => updateRow(r.id, { trailerPlate: e.target.value })}
+                          onChange={(e) => updateRow(r.id, { truckId: '', trailerPlate: e.target.value })}
                           placeholder="مقطورة"
                           className="border border-slate-300 rounded-lg px-2 py-1.5 text-xs text-center tabular-nums bg-white"
                         />
@@ -1409,7 +1430,7 @@ export function Crushers() {
                         placeholder={
                           editor.sourceKind === 'quarry'
                             ? 'خامة المحجر المحددة بالأعلى'
-                            : 'النوع (سن 1.5 / طبقة / رمل...)'
+                            : 'اكتب النوع (سن 1.5 / رمل شامل...)'
                         }
                         className={`w-full border border-slate-300 rounded-lg px-2 py-1.5 text-xs font-semibold ${
                           editor.sourceKind === 'quarry' ? 'bg-amber-50 text-amber-950' : 'bg-white'
@@ -1512,7 +1533,7 @@ export function Crushers() {
                               onChange={(e) => handlePickTruck(r.id, e.target.value)}
                               className="w-full text-[11px] border border-slate-200 rounded px-1 py-0.5 mb-1 bg-slate-50"
                             >
-                              <option value="">اختيار سريع للسيارة</option>
+                              <option value="">مسجل (أو اكتب)</option>
                               {data.trucks.map((tr) => (
                                 <option key={tr.id} value={tr.id}>
                                   {tr.plate}
@@ -1524,14 +1545,14 @@ export function Crushers() {
                               <input
                                 type="text"
                                 value={r.tractorPlate}
-                                onChange={(e) => updateRow(r.id, { tractorPlate: e.target.value })}
+                                onChange={(e) => updateRow(r.id, { truckId: '', tractorPlate: e.target.value })}
                                 placeholder="بابور"
                                 className="w-full border border-slate-300 rounded px-1 py-1 text-xs text-center tabular-nums"
                               />
                               <input
                                 type="text"
                                 value={r.trailerPlate}
-                                onChange={(e) => updateRow(r.id, { trailerPlate: e.target.value })}
+                                onChange={(e) => updateRow(r.id, { truckId: '', trailerPlate: e.target.value })}
                                 placeholder="مقطورة"
                                 className="w-full border border-slate-300 rounded px-1 py-1 text-xs text-center tabular-nums"
                               />
@@ -1577,7 +1598,7 @@ export function Crushers() {
                                     addRowBelow(r.id, 'inherit')
                                   }
                                 }}
-                                placeholder="سن 1.5 (Enter)"
+                                placeholder="اكتب النوع (سن 1.5 / رمل شامل...)"
                                 className="w-full border border-slate-300 rounded px-1.5 py-1 text-xs text-center font-semibold focus:ring-2 focus:ring-emerald-500 focus:outline-none"
                               />
                             )}
