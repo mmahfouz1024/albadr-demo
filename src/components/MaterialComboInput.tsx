@@ -164,7 +164,11 @@ export function MaterialComboInput({
       openFullList()
       return
     }
-    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+    if (
+      e.key === 'ArrowLeft' ||
+      e.key === 'ArrowRight' ||
+      ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.altKey)
+    ) {
       if (open) {
         setOpen(false)
         setHasTyped(false)

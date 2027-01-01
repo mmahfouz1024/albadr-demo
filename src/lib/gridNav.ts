@@ -2,8 +2,6 @@ import type React from 'react'
 
 type GridField = HTMLInputElement | HTMLSelectElement
 
-const LTR_ONLY_RE = /^[0-9A-Za-z\s./_-]+$/
-
 function isVisibleAndEditable(el: HTMLElement): boolean {
   if ((el as HTMLInputElement | HTMLSelectElement).disabled) return false
   if (el instanceof HTMLInputElement && el.readOnly) return false
@@ -20,30 +18,6 @@ function focusGridCell(el: GridField): void {
       // ignore inputs that disallow programmatic selection
     }
   }
-}
-
-function shouldNavigateHorizontalFromText(
-  el: HTMLInputElement,
-  key: 'ArrowLeft' | 'ArrowRight',
-): boolean {
-  const value = el.value
-  if (value.length === 0) return true
-
-  const start = el.selectionStart
-  const end = el.selectionEnd
-  if (start === null || end === null) return true
-
-  // Entire value is selected — glide immediately like Excel
-  if (start === 0 && end === value.length) return true
-
-  // Active partial selection — let browser handle it
-  if (start !== end) return false
-
-  const isLtrValue = LTR_ONLY_RE.test(value)
-  if (isLtrValue) {
-    return key === 'ArrowLeft' ? start === 0 : start === value.length
-  }
-  return key === 'ArrowLeft' ? start === value.length : start === 0
 }
 
 /**
@@ -79,10 +53,6 @@ export function handleGridKeyDown(e: React.KeyboardEvent<HTMLElement>): void {
   if (!container) return
 
   if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-    if (target instanceof HTMLInputElement && target.type === 'text') {
-      if (!shouldNavigateHorizontalFromText(target, e.key)) return
-    }
-
     const isRtl = window.getComputedStyle(container).direction === 'rtl'
     const colDelta = isRtl
       ? e.key === 'ArrowLeft'

@@ -1288,7 +1288,11 @@ export function TruckStatements() {
 
       {/* Editor Controls (hidden in print) */}
       {mode === 'edit' && (
-        <div className="no-print bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-3">
+        <div
+          data-grid-nav=""
+          onKeyDown={handleGridKeyDown}
+          className="no-print bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-3"
+        >
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
             <div className="lg:col-span-2">
               <div className="flex items-center justify-between gap-2 mb-1">
@@ -1322,6 +1326,8 @@ export function TruckStatements() {
                 )}
               </div>
               <select
+                data-grid-row={0}
+                data-grid-col={0}
                 value={editor.partyId}
                 onChange={(e) => handlePartySelect(e.target.value)}
                 className="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm font-semibold bg-white focus:ring-2 focus:ring-brand-500 focus:outline-none"
@@ -1431,6 +1437,8 @@ export function TruckStatements() {
               <label className="block text-xs font-bold text-slate-600 mb-1">تحريراً في</label>
               <input
                 type="date"
+                data-grid-row={0}
+                data-grid-col={1}
                 value={editor.issueDate}
                 onChange={(e) => setEditor({ ...editor, issueDate: e.target.value })}
                 className="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm"
@@ -1440,6 +1448,8 @@ export function TruckStatements() {
               <label className="block text-xs font-bold text-slate-600 mb-1">الفترة من</label>
               <input
                 type="date"
+                data-grid-row={0}
+                data-grid-col={2}
                 value={editor.periodFrom}
                 onChange={(e) => setEditor({ ...editor, periodFrom: e.target.value })}
                 className="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm"
@@ -1449,6 +1459,8 @@ export function TruckStatements() {
               <label className="block text-xs font-bold text-slate-600 mb-1">إلى</label>
               <input
                 type="date"
+                data-grid-row={0}
+                data-grid-col={3}
                 value={editor.periodTo}
                 onChange={(e) => setEditor({ ...editor, periodTo: e.target.value })}
                 className="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm"
@@ -1467,6 +1479,8 @@ export function TruckStatements() {
                 استيراد وتجميع من سجل النقلات
               </button>
               <select
+                data-grid-row={1}
+                data-grid-col={0}
                 value={editor.status}
                 onChange={(e) =>
                   setEditor({ ...editor, status: e.target.value as StatementStatus })
@@ -1488,6 +1502,8 @@ export function TruckStatements() {
             </div>
             <input
               type="text"
+              data-grid-row={1}
+              data-grid-col={1}
               value={editor.notes}
               onChange={(e) => setEditor({ ...editor, notes: e.target.value })}
               placeholder="ملاحظات عامة على الكشف (اختياري)"
@@ -1554,7 +1570,11 @@ export function TruckStatements() {
         </div>
 
         {/* Mobile Stacked Cards View (< md, hidden in print) */}
-        <div className="md:hidden no-print space-y-3">
+        <div
+          data-grid-nav={mode === 'edit' ? '' : undefined}
+          onKeyDown={mode === 'edit' ? handleGridKeyDown : undefined}
+          className="md:hidden no-print space-y-3"
+        >
           {editor.rows.map((r, idx) => {
             const pr = parsedRows[idx]
             const calc = calcTruckStatementRow(pr)
@@ -1673,6 +1693,8 @@ export function TruckStatements() {
                     <label className="block text-[11px] font-bold text-slate-600 mb-1">بابور</label>
                     <input
                       type="text"
+                      data-grid-row={idx}
+                      data-grid-col={0}
                       value={r.tractorPlate}
                       onChange={(e) => updateRow(r.id, { truckId: '', tractorPlate: e.target.value })}
                       placeholder="بابور"
@@ -1683,6 +1705,8 @@ export function TruckStatements() {
                     <label className="block text-[11px] font-bold text-slate-600 mb-1">مقطورة</label>
                     <input
                       type="text"
+                      data-grid-row={idx}
+                      data-grid-col={1}
                       value={r.trailerPlate}
                       onChange={(e) => updateRow(r.id, { truckId: '', trailerPlate: e.target.value })}
                       placeholder="مقطورة"
@@ -1698,6 +1722,8 @@ export function TruckStatements() {
                     </label>
                     <input
                       type="number"
+                      data-grid-row={idx}
+                      data-grid-col={2}
                       min="0"
                       value={r.tripsCount}
                       onChange={(e) => updateRow(r.id, { tripsCount: e.target.value })}
@@ -1708,6 +1734,8 @@ export function TruckStatements() {
                     <label className="block text-[11px] font-bold text-slate-600 mb-1">التكعيب</label>
                     <input
                       type="number"
+                      data-grid-row={idx}
+                      data-grid-col={3}
                       step="0.01"
                       min="0"
                       value={r.cubic}
@@ -1719,6 +1747,8 @@ export function TruckStatements() {
                     <label className="block text-[11px] font-bold text-slate-600 mb-1">الخصم</label>
                     <input
                       type="number"
+                      data-grid-row={idx}
+                      data-grid-col={4}
                       step="0.01"
                       min="0"
                       value={r.discount}
@@ -1733,6 +1763,8 @@ export function TruckStatements() {
                     <label className="block text-[11px] font-bold text-slate-600 mb-1">السعر</label>
                     <input
                       type="number"
+                      data-grid-row={idx}
+                      data-grid-col={5}
                       step="0.01"
                       min="0"
                       value={r.unitPrice}
@@ -1749,6 +1781,8 @@ export function TruckStatements() {
                       onChange={(next) => updateRow(r.id, { materialName: next })}
                       options={materialOptions}
                       placeholder="اختر أو اكتب النوع..."
+                      dataGridRow={idx}
+                      dataGridCol={6}
                       inputClassName="border border-slate-300 rounded-lg py-1.5 text-sm text-center bg-white focus:ring-2 focus:ring-brand-500 focus:outline-none"
                     />
                   </div>
@@ -1758,6 +1792,8 @@ export function TruckStatements() {
                   <label className="block text-[11px] font-bold text-slate-600 mb-1">الموقع</label>
                   <input
                     type="text"
+                    data-grid-row={idx}
+                    data-grid-col={7}
                     list="ts-locations"
                     value={r.location}
                     onChange={(e) => updateRow(r.id, { location: e.target.value })}
@@ -1771,6 +1807,8 @@ export function TruckStatements() {
                     الكسّارة / المحجر (اختياري للمطابقة)
                   </label>
                   <select
+                    data-grid-row={idx}
+                    data-grid-col={8}
                     value={r.crusherPartyId}
                     onChange={(e) => updateRow(r.id, { crusherPartyId: e.target.value })}
                     className="w-full border border-emerald-300 rounded-lg px-2.5 py-1.5 text-xs bg-white font-semibold"

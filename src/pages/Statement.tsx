@@ -1045,6 +1045,8 @@ export function Statement({ mode = 'companies' }: { mode?: 'companies' | 'wareho
             {/* Mobile Quick-Add / Edit Trip Card (< md) */}
             {canWrite && (
               <div
+                data-grid-nav=""
+                onKeyDown={handleGridKeyDown}
                 className={`md:hidden no-print rounded-2xl border-2 p-3.5 space-y-2.5 ${
                   tripDraft.id
                     ? 'border-amber-400 bg-amber-50/70'
@@ -1075,6 +1077,8 @@ export function Statement({ mode = 'companies' }: { mode?: 'companies' | 'wareho
                       onChange={(next) => setTripDraft({ ...tripDraft, materialName: next })}
                       options={materialOptions}
                       placeholder="اختر أو اكتب النوع..."
+                      dataGridRow={0}
+                      dataGridCol={0}
                       inputClassName="border border-slate-300 rounded-lg py-1.5 text-xs bg-white font-semibold focus:ring-2 focus:ring-brand-500 focus:outline-none"
                     />
                   </div>
@@ -1082,6 +1086,8 @@ export function Statement({ mode = 'companies' }: { mode?: 'companies' | 'wareho
                     <label className="block text-[10px] font-bold text-slate-600 mb-0.5">التاريخ *</label>
                     <input
                       type="date"
+                      data-grid-row={0}
+                      data-grid-col={1}
                       value={tripDraft.date}
                       onChange={(e) => setTripDraft({ ...tripDraft, date: e.target.value })}
                       className="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-xs bg-white"
@@ -1094,6 +1100,8 @@ export function Statement({ mode = 'companies' }: { mode?: 'companies' | 'wareho
                     <label className="block text-[10px] font-bold text-slate-600 mb-0.5">الموقع *</label>
                     <input
                       type="text"
+                      data-grid-row={0}
+                      data-grid-col={2}
                       list="st-locations"
                       value={tripDraft.location}
                       onChange={(e) => setTripDraft({ ...tripDraft, location: e.target.value })}
@@ -1123,6 +1131,8 @@ export function Statement({ mode = 'companies' }: { mode?: 'companies' | 'wareho
                     <label className="block text-[10px] font-bold text-slate-600 mb-0.5">بابور</label>
                     <input
                       type="text"
+                      data-grid-row={0}
+                      data-grid-col={3}
                       value={tripDraft.tractorPlate}
                       onChange={(e) =>
                         setTripDraft({ ...tripDraft, truckId: '', tractorPlate: e.target.value })
@@ -1135,6 +1145,8 @@ export function Statement({ mode = 'companies' }: { mode?: 'companies' | 'wareho
                     <label className="block text-[10px] font-bold text-slate-600 mb-0.5">مقطورة</label>
                     <input
                       type="text"
+                      data-grid-row={0}
+                      data-grid-col={4}
                       value={tripDraft.trailerPlate}
                       onChange={(e) =>
                         setTripDraft({ ...tripDraft, truckId: '', trailerPlate: e.target.value })
@@ -1150,6 +1162,8 @@ export function Statement({ mode = 'companies' }: { mode?: 'companies' | 'wareho
                     <label className="block text-[10px] font-bold text-slate-600 mb-0.5">رقم البون *</label>
                     <input
                       type="text"
+                      data-grid-row={0}
+                      data-grid-col={5}
                       value={tripDraft.voucherNo}
                       onChange={(e) => setTripDraft({ ...tripDraft, voucherNo: e.target.value })}
                       placeholder="رقم البون"
@@ -1160,6 +1174,8 @@ export function Statement({ mode = 'companies' }: { mode?: 'companies' | 'wareho
                     <label className="block text-[10px] font-bold text-slate-600 mb-0.5">التكعيب</label>
                     <input
                       type="number"
+                      data-grid-row={0}
+                      data-grid-col={6}
                       step="0.01"
                       min="0"
                       value={tripDraft.cubic}
@@ -1171,6 +1187,8 @@ export function Statement({ mode = 'companies' }: { mode?: 'companies' | 'wareho
                     <label className="block text-[10px] font-bold text-slate-600 mb-0.5">الخصم</label>
                     <input
                       type="number"
+                      data-grid-row={0}
+                      data-grid-col={7}
                       step="0.01"
                       min="0"
                       value={tripDraft.discount}
@@ -1185,6 +1203,8 @@ export function Statement({ mode = 'companies' }: { mode?: 'companies' | 'wareho
                     <label className="block text-[10px] font-bold text-slate-600 mb-0.5">السعر *</label>
                     <input
                       type="number"
+                      data-grid-row={0}
+                      data-grid-col={8}
                       step="0.01"
                       min="0"
                       value={tripDraft.price}
