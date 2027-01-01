@@ -1,6 +1,6 @@
 [package]
 name = "albadr"
-version = "1.0.4"
+version = "1.0.5"
 description = "Al-Badr Supply & Transport Accounting System"
 authors = ["Al-Badr Supply"]
 edition = "2021"
