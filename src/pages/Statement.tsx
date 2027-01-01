@@ -38,6 +38,7 @@ import { handleGridKeyDown } from '../lib/gridNav'
 import type { PartyType, Payment, PaymentKind, PaymentMethod, Trip } from '../types'
 import { PrintHeader } from '../components/PrintHeader'
 import { ConfirmDialog } from '../components/ConfirmDialog'
+import { MaterialComboInput } from '../components/MaterialComboInput'
 
 type StatementLayout = 'detailed' | 'ledger'
 
@@ -201,6 +202,7 @@ export function Statement({ mode = 'companies' }: { mode?: 'companies' | 'wareho
     () => new Map(data.materials.map((m) => [m.id, m.name])),
     [data.materials],
   )
+  const materialOptions = useMemo(() => data.materials.map((m) => m.name), [data.materials])
   const truckMap = useMemo(() => new Map(data.trucks.map((t) => [t.id, t])), [data.trucks])
   const locations = useMemo(
     () => getUniqueLocations(data.trips, data.truckStatements),
@@ -955,11 +957,6 @@ export function Statement({ mode = 'companies' }: { mode?: 'companies' | 'wareho
           <option key={loc} value={loc} />
         ))}
       </datalist>
-      <datalist id="st-materials">
-        {data.materials.map((m) => (
-          <option key={m.id} value={m.name} />
-        ))}
-      </datalist>
 
       {/* Printable Statement Sheet */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-6 print-container">
@@ -1073,13 +1070,12 @@ export function Statement({ mode = 'companies' }: { mode?: 'companies' | 'wareho
                 <div className="grid grid-cols-2 gap-2">
                   <div>
                     <label className="block text-[10px] font-bold text-slate-600 mb-0.5">النوع *</label>
-                    <input
-                      type="text"
-                      list="st-materials"
+                    <MaterialComboInput
                       value={tripDraft.materialName}
-                      onChange={(e) => setTripDraft({ ...tripDraft, materialName: e.target.value })}
-                      placeholder="اكتب النوع (رمل حرش / سن شامل...)"
-                      className="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-xs bg-white font-semibold"
+                      onChange={(next) => setTripDraft({ ...tripDraft, materialName: next })}
+                      options={materialOptions}
+                      placeholder="اختر أو اكتب النوع..."
+                      inputClassName="border border-slate-300 rounded-lg py-1.5 text-xs bg-white font-semibold focus:ring-2 focus:ring-brand-500 focus:outline-none"
                     />
                   </div>
                   <div>
@@ -1496,18 +1492,17 @@ export function Statement({ mode = 'companies' }: { mode?: 'companies' | 'wareho
                       <td className="p-1 border border-slate-200 text-center text-[10px] font-extrabold text-brand-900">
                         {tripDraft.id ? 'تعديل' : 'جديد'}
                       </td>
-                      <td className="p-1 border border-slate-200 min-w-[115px]">
-                        <input
-                          type="text"
-                          data-grid-row={0}
-                          data-grid-col={0}
-                          list="st-materials"
+                      <td className="p-1 border border-slate-200 min-w-[130px]">
+                        <MaterialComboInput
                           value={tripDraft.materialName}
-                          onChange={(e) =>
-                            setTripDraft({ ...tripDraft, materialName: e.target.value })
+                          onChange={(next) =>
+                            setTripDraft({ ...tripDraft, materialName: next })
                           }
-                          placeholder="اكتب النوع (رمل حرش / سن شامل...)"
-                          className="w-full border border-slate-300 rounded px-1.5 py-1 text-xs bg-white font-semibold"
+                          options={materialOptions}
+                          placeholder="اختر أو اكتب النوع"
+                          dataGridRow={0}
+                          dataGridCol={0}
+                          inputClassName="border border-slate-300 rounded py-1 text-xs bg-white font-semibold focus:ring-2 focus:ring-brand-500 focus:outline-none"
                         />
                       </td>
                       <td className="p-1 border border-slate-200 min-w-[115px]">

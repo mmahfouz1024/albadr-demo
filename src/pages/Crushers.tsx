@@ -40,6 +40,7 @@ import type {
 } from '../types'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { AlBadrLogo } from '../components/AlBadrLogo'
+import { MaterialComboInput } from '../components/MaterialComboInput'
 
 type CrusherTab = 'statement' | 'reconcile' | 'list'
 
@@ -1420,23 +1421,22 @@ export function Crushers() {
                           className="border border-slate-300 rounded-lg px-2 py-1.5 text-xs text-center tabular-nums font-bold bg-white"
                         />
                       </div>
-                      <input
-                        type="text"
-                        list={editor.sourceKind === 'quarry' ? 'quarry-materials-list' : 'crusher-materials-list'}
+                      <MaterialComboInput
                         value={editor.sourceKind === 'quarry' ? editor.quarryMaterial : r.materialName}
-                        onChange={(e) =>
+                        onChange={(next) =>
                           editor.sourceKind === 'quarry'
-                            ? handleChangeQuarryMaterial(e.target.value)
-                            : updateRow(r.id, { materialName: e.target.value })
+                            ? handleChangeQuarryMaterial(next)
+                            : updateRow(r.id, { materialName: next })
                         }
+                        options={editor.sourceKind === 'quarry' ? quarryMaterialOptions : allMaterialOptions}
                         readOnly={editor.sourceKind === 'quarry'}
                         placeholder={
                           editor.sourceKind === 'quarry'
                             ? 'خامة المحجر المحددة بالأعلى'
-                            : 'اكتب النوع (سن 1.5 / رمل شامل...)'
+                            : 'اختر أو اكتب النوع...'
                         }
-                        className={`w-full border border-slate-300 rounded-lg px-2 py-1.5 text-xs font-semibold ${
-                          editor.sourceKind === 'quarry' ? 'bg-amber-50 text-amber-950' : 'bg-white'
+                        inputClassName={`border border-slate-300 rounded-lg py-1.5 text-xs font-semibold ${
+                          editor.sourceKind === 'quarry' ? 'bg-amber-50 text-amber-950' : 'bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none'
                         }`}
                       />
                     </div>
@@ -1604,21 +1604,20 @@ export function Crushers() {
                                 {editor.quarryMaterial.trim() || 'رمل'}
                               </span>
                             ) : (
-                              <input
-                                type="text"
-                                data-grid-row={idx}
-                                data-grid-col={7}
-                                list="crusher-materials-list"
+                              <MaterialComboInput
                                 value={r.materialName}
-                                onChange={(e) => updateRow(r.id, { materialName: e.target.value })}
+                                onChange={(next) => updateRow(r.id, { materialName: next })}
+                                options={allMaterialOptions}
+                                dataGridRow={idx}
+                                dataGridCol={7}
                                 onKeyDown={(e) => {
                                   if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.altKey) {
                                     e.preventDefault()
                                     addRowBelow(r.id, 'inherit')
                                   }
                                 }}
-                                placeholder="اكتب النوع (سن 1.5 / رمل شامل...)"
-                                className="w-full border border-slate-300 rounded px-1.5 py-1 text-xs text-center font-semibold focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                                placeholder="اختر أو اكتب النوع"
+                                inputClassName="border border-slate-300 rounded py-1 text-xs text-center font-semibold bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
                               />
                             )}
                           </td>

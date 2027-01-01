@@ -37,6 +37,7 @@ import { formatDate, formatMoney, formatNumber, makeId } from '../lib/format'
 import { handleGridKeyDown } from '../lib/gridNav'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { AlBadrLogo } from '../components/AlBadrLogo'
+import { MaterialComboInput } from '../components/MaterialComboInput'
 
 interface EditorState {
   id?: string
@@ -122,6 +123,7 @@ export function TruckStatements() {
     [data.parties],
   )
   const partyMap = useMemo(() => new Map(data.parties.map((p) => [p.id, p])), [data.parties])
+  const materialOptions = useMemo(() => data.materials.map((m) => m.name), [data.materials])
   const locations = useMemo(
     () => getUniqueLocations(data.trips, data.truckStatements),
     [data.trips, data.truckStatements],
@@ -220,7 +222,7 @@ export function TruckStatements() {
         ? data.trucks.find((t) => t.supplierId === targetPartyId)
         : undefined
 
-      const initialRow = emptyRow(data.materials[0]?.name ?? '', locations[0] ?? '')
+      const initialRow = emptyRow('', locations[0] ?? '')
       if (defaultTruck) {
         initialRow.truckId = defaultTruck.id
         initialRow.tractorPlate = defaultTruck.plate
@@ -1539,13 +1541,12 @@ export function TruckStatements() {
                     <label className="block text-[11px] font-bold text-slate-600 mb-1">
                       نوع النقل
                     </label>
-                    <input
-                      type="text"
-                      list="ts-materials"
+                    <MaterialComboInput
                       value={r.materialName}
-                      onChange={(e) => updateRow(r.id, { materialName: e.target.value })}
-                      placeholder="اكتب النوع (رمل حرش / سن شامل...)"
-                      className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm text-center bg-white"
+                      onChange={(next) => updateRow(r.id, { materialName: next })}
+                      options={materialOptions}
+                      placeholder="اختر أو اكتب النوع..."
+                      inputClassName="border border-slate-300 rounded-lg py-1.5 text-sm text-center bg-white focus:ring-2 focus:ring-brand-500 focus:outline-none"
                     />
                   </div>
                 </div>
@@ -1850,16 +1851,15 @@ export function TruckStatements() {
                     <td className="p-1.5 border border-blue-800 text-center tabular-nums font-extrabold text-blue-900 bg-blue-50/40 whitespace-nowrap">
                       {formatMoney(calc.total)}
                     </td>
-                    <td className="p-1 border border-blue-800 min-w-[92px]">
-                      <input
-                        type="text"
-                        data-grid-row={idx}
-                        data-grid-col={6}
-                        list="ts-materials"
+                    <td className="p-1 border border-blue-800 min-w-[125px]">
+                      <MaterialComboInput
                         value={r.materialName}
-                        onChange={(e) => updateRow(r.id, { materialName: e.target.value })}
-                        placeholder="اكتب النوع (رمل حرش / سن شامل...)"
-                        className="w-full border border-slate-300 rounded px-1.5 py-1 text-xs text-center"
+                        onChange={(next) => updateRow(r.id, { materialName: next })}
+                        options={materialOptions}
+                        placeholder="اختر أو اكتب النوع"
+                        dataGridRow={idx}
+                        dataGridCol={6}
+                        inputClassName="border border-slate-300 rounded py-1 text-xs text-center bg-white focus:ring-2 focus:ring-brand-500 focus:outline-none"
                       />
                     </td>
                     <td className="p-1 border border-blue-800 min-w-[98px]">
@@ -1957,11 +1957,6 @@ export function TruckStatements() {
           </table>
         </div>
 
-        <datalist id="ts-materials">
-          {data.materials.map((m) => (
-            <option key={m.id} value={m.name} />
-          ))}
-        </datalist>
         <datalist id="ts-locations">
           {locations.map((loc) => (
             <option key={loc} value={loc} />
