@@ -7,6 +7,7 @@ import {
   Eye,
   FastForward,
   FileDown,
+  FileText,
   FolderOpen,
   MessageCircle,
   Pencil,
@@ -35,6 +36,7 @@ import {
   round2,
 } from '../lib/calc'
 import { exportCsv, openExternalUrl } from '../lib/exportCsv'
+import { exportTruckStatementPdf } from '../lib/exportPdf'
 import { formatDate, formatMoney, formatNumber, makeId } from '../lib/format'
 import { handleGridKeyDown } from '../lib/gridNav'
 import { ConfirmDialog } from '../components/ConfirmDialog'
@@ -147,6 +149,7 @@ export function TruckStatements() {
   const [editor, setEditor] = useState<EditorState | null>(null)
   const [mode, setMode] = useState<'list' | 'edit' | 'view'>('list')
   const [saving, setSaving] = useState(false)
+  const [exportingPdf, setExportingPdf] = useState(false)
   const [feedback, setFeedback] = useState<string | null>(null)
   const [feedbackTone, setFeedbackTone] = useState<'info' | 'success' | 'error'>('info')
   const [showCrusherInPrint, setShowCrusherInPrint] = useState(false)
@@ -722,6 +725,39 @@ export function TruckStatements() {
     exportCsv(`truck-statement-${formatStatementNo(editor.statementNo)}-${pName}.csv`, headers, rows)
   }
 
+  const handleExportPdf = async () => {
+    if (!editor) return
+    setExportingPdf(true)
+    setFeedback(null)
+    try {
+      const partyName = partyMap.get(editor.partyId)?.name ?? ''
+      const crusherNameById = new Map(suppliers.map((s) => [s.id, s.name]))
+      const savedPath = await exportTruckStatementPdf({
+        company: data.company,
+        statementNoLabel: formatStatementNo(editor.statementNo),
+        partyName,
+        issueDate: editor.issueDate,
+        periodFrom: editor.periodFrom,
+        periodTo: editor.periodTo,
+        notes: editor.notes.trim() || undefined,
+        rows: parsedRows,
+        custodies: parsedCustodies.filter((c) => c.amount > 0),
+        summary,
+        showCrusher: showCrusherInPrint,
+        crusherNameById,
+      })
+      if (savedPath) {
+        setFeedbackTone('success')
+        setFeedback('تم حفظ كشف الحساب كملف PDF على الجهاز بنجاح.')
+      }
+    } catch (e) {
+      setFeedbackTone('error')
+      setFeedback(e instanceof Error ? e.message : 'تعذر حفظ ملف PDF على الجهاز.')
+    } finally {
+      setExportingPdf(false)
+    }
+  }
+
   const handleWhatsApp = () => {
     if (!editor) return
     const party = partyMap.get(editor.partyId)
@@ -1166,6 +1202,15 @@ export function TruckStatements() {
               </button>
             </>
           )}
+          <button
+            type="button"
+            disabled={exportingPdf}
+            onClick={() => void handleExportPdf()}
+            className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-sm font-bold hover:bg-rose-100 disabled:opacity-60 shadow-sm"
+          >
+            <FileText className="w-4 h-4" />
+            {exportingPdf ? 'جاري حفظ PDF...' : 'حفظ PDF'}
+          </button>
           <button
             type="button"
             onClick={handleExport}

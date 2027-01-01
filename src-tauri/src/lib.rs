@@ -60,6 +60,47 @@ async fn save_text_file(
 }
 
 #[tauri::command]
+async fn save_binary_file(
+    app: tauri::AppHandle,
+    default_name: String,
+    bytes: Vec<u8>,
+    filter_name: String,
+    extensions: Vec<String>,
+    open_after_save: bool,
+) -> Result<Option<String>, String> {
+    let safe_name = sanitize_filename(&default_name);
+    let dialog_app = app.clone();
+
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        let mut builder = dialog_app.dialog().file().set_file_name(&safe_name);
+        if !extensions.is_empty() {
+            let ext_refs: Vec<&str> = extensions.iter().map(|s| s.as_str()).collect();
+            builder = builder.add_filter(&filter_name, &ext_refs);
+        }
+        builder.blocking_save_file()
+    })
+    .await
+    .map_err(|e| format!("فشل فتح نافذة الحفظ: {e}"))?;
+
+    let Some(file_path) = picked else {
+        return Ok(None);
+    };
+
+    let path = file_path
+        .into_path()
+        .map_err(|e| format!("مسار الحفظ غير صالح: {e}"))?;
+
+    std::fs::write(&path, &bytes).map_err(|e| format!("تعذر كتابة الملف: {e}"))?;
+
+    let path_str = path.to_string_lossy().to_string();
+    if open_after_save {
+        let _ = app.opener().open_path(&path_str, None::<&str>);
+    }
+
+    Ok(Some(path_str))
+}
+
+#[tauri::command]
 fn open_external_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
     if !url.starts_with("https://") && !url.starts_with("http://") {
         return Err("رابط غير مدعوم".to_string());
@@ -75,7 +116,7 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![save_text_file, open_external_url])
+        .invoke_handler(tauri::generate_handler![save_text_file, save_binary_file, open_external_url])
         .setup(|app| {
             #[cfg(desktop)]
             app.handle()

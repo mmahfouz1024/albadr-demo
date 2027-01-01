@@ -48,6 +48,48 @@ export async function saveTextFile(options: SaveTextFileOptions): Promise<string
   return safeName
 }
 
+export interface SaveBinaryFileOptions {
+  filename: string
+  bytes: Uint8Array
+  mimeType: string
+  filterName: string
+  extensions: string[]
+  openAfterSave?: boolean
+}
+
+export async function saveBinaryFile(options: SaveBinaryFileOptions): Promise<string | null> {
+  const safeName = sanitizeFilename(options.filename)
+
+  if (isDesktopApp()) {
+    try {
+      return await invoke<string | null>('save_binary_file', {
+        defaultName: safeName,
+        bytes: Array.from(options.bytes),
+        filterName: options.filterName,
+        extensions: options.extensions,
+        openAfterSave: Boolean(options.openAfterSave),
+      })
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err ?? '')
+      if (!/not found|unknown command|command .* does not exist/i.test(msg)) {
+        throw err
+      }
+      // Fall back to browser Blob download for older desktop binaries without save_binary_file
+    }
+  }
+
+  const blob = new Blob([options.bytes.slice().buffer], { type: options.mimeType })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = safeName
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+  setTimeout(() => URL.revokeObjectURL(url), 1500)
+  return safeName
+}
+
 export async function openExternalUrl(url: string): Promise<void> {
   if (isDesktopApp()) {
     try {
